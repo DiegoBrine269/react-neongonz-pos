@@ -1,0 +1,80 @@
+import {
+    keepPreviousData,
+    useMutation,
+    useQuery,
+    useQueryClient,
+} from '@tanstack/react-query';
+import { api } from '@/lib/api';
+import { saveBlob } from '@/lib/download';
+import { createResource } from './resource';
+
+export const ordersApi = createResource('orders', '/orders');
+
+const data = (res) => res.data;
+
+/** Lista paginada de cotizaciones (respuesta de paginate() de Laravel). */
+export function useOrdersPage(params) {
+    return useQuery({
+        queryKey: ['orders', 'page', params],
+        queryFn: () => api.get('/orders', { params }).then(data),
+        placeholderData: keepPreviousData, // no parpadea al cambiar de página
+    });
+}
+
+export function useOrderStatuses() {
+    return useQuery({
+        queryKey: ['order-statuses'],
+        queryFn: () => api.get('/order-statuses').then(data),
+        staleTime: Infinity,
+    });
+}
+
+/** [{ value: 'efectivo', label: 'Efectivo' }, …] — de Payment::METHODS */
+export function usePaymentMethods() {
+    return useQuery({
+        queryKey: ['payment-methods'],
+        queryFn: () => api.get('/payment-methods').then(data),
+        staleTime: Infinity,
+    });
+}
+
+/**
+ * Crea (con orderId) o edita (con id) un pago. Al terminar se recargan las
+ * cotizaciones, porque cambian lo pagado y el saldo.
+ */
+export function useSavePayment() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: ({ id, orderId, ...values }) =>
+            (id
+                ? api.put(`/payments/${id}`, values)
+                : api.post(`/orders/${orderId}/payments`, values)
+            ).then(data),
+        onSuccess: () =>
+            queryClient.invalidateQueries({ queryKey: ['orders'] }),
+    });
+}
+
+export function useDeletePayment() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: (id) => api.delete(`/payments/${id}`),
+        onSuccess: () =>
+            queryClient.invalidateQueries({ queryKey: ['orders'] }),
+    });
+}
+
+/**
+ * Descarga el PDF de la cotización (GET /orders/{id}/invoice). Se pide con el
+ * token como blob porque el archivo vive en el disco privado.
+ */
+export async function downloadInvoice(id) {
+    const res = await api.get(`/orders/${id}/invoice`, {
+        responseType: 'blob',
+    });
+    saveBlob(res.data, `cotizacion-${id}.pdf`);
+}
+
+export function useDownloadInvoice() {
+    return useMutation({ mutationFn: downloadInvoice });
+}

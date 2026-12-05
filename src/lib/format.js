@@ -36,6 +36,29 @@ export function matches(query, ...fields) {
 
 export const customerName = (c) => (c ? `${c.first_name} ${c.last_name}` : '');
 
+const digits = (s) => String(s ?? '').replace(/\D/g, '');
+
+/**
+ * Busca un cliente por nombre, correo o teléfono.
+ * - Si la búsqueda parece teléfono (solo dígitos, espacios, `-`, `.`, `(`,
+ *   `)` o `+`), compara solo los dígitos: "55 1234-56" encuentra "5512345678".
+ * - Si no, cada palabra debe aparecer en el nombre, el correo o el
+ *   teléfono, en cualquier orden: "lopez ana", "ana 5512".
+ */
+export function matchesCustomer(query, c) {
+    const q = String(query ?? '').trim();
+    if (!q) return true;
+    if (!c) return false;
+    if (/^[\d\s().+-]+$/.test(q) && digits(q)) {
+        return digits(c.phone).includes(digits(q));
+    }
+    return q
+        .split(/\s+/)
+        .every((word) =>
+            matches(word, customerName(c), c.email, c.phone, digits(c.phone))
+        );
+}
+
 const dateFormat = new Intl.DateTimeFormat('es-MX', {
     day: 'numeric',
     month: 'short',

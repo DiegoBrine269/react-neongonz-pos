@@ -1,7 +1,35 @@
 import { z } from 'zod';
 
-// Estado con el que nace una cotización nueva (si no existe, se usa el primero).
-export const DEFAULT_STATUS_NAME = 'En curso';
+// IDs fijos del catálogo order_statuses (igual que App\Models\OrderStatus).
+export const ORDER_STATUS = {
+    PENDING_PAYMENT: 1, // Pendiente de pago
+    CONFIRMING_DESIGN: 2, // Por confirmar diseño
+    IN_PROGRESS: 3, // En proceso
+    READY_FOR_DELIVERY: 4, // Lista para entrega
+    FINISHED: 5, // Finalizada
+    CANCELLED: 6, // Cancelada
+};
+
+/**
+ * Estados que se pueden elegir al crear una orden (OrderStatus::allowedOnCreate):
+ * sin anticipo solo "Pendiente de pago"; con anticipo, del 2 al 5.
+ */
+export function allowedStatusIds(withDeposit) {
+    return withDeposit
+        ? [
+              ORDER_STATUS.CONFIRMING_DESIGN,
+              ORDER_STATUS.IN_PROGRESS,
+              ORDER_STATUS.READY_FOR_DELIVERY,
+              ORDER_STATUS.FINISHED,
+          ]
+        : [ORDER_STATUS.PENDING_PAYMENT];
+}
+
+// Mismos mensajes que StoreOrderRequest
+export const STATUS_WITHOUT_DEPOSIT =
+    'Sin anticipo, la orden se crea como Pendiente de pago.';
+export const STATUS_WITH_DEPOSIT =
+    'Con anticipo, el estado debe ser Por confirmar diseño, En proceso, Lista para entrega o Finalizada.';
 
 // Igual que la regla `decimal:0,2` del backend (las columnas son decimal(10,2)).
 const hasTwoDecimals = (v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6;
@@ -9,16 +37,44 @@ const requiredNumber = z
     .number({ error: 'Escribe un número' })
     .refine(hasTwoDecimals, 'Máximo 2 decimales');
 
-// Campos de la tabla order_items
-const orderItemSchema = z.object({
-    product_id: z.number({ error: 'Elige un producto' }),
-    quantity: requiredNumber.refine((v) => v > 0, 'Debe ser mayor a 0'),
-    width: requiredNumber.refine((v) => v >= 0, 'No puede ser negativo'),
-    height: requiredNumber.refine((v) => v >= 0, 'No puede ser negativo'),
-    unit_price: requiredNumber.refine((v) => v >= 0, 'No puede ser negativo'),
-    notes: z.string().max(255, 'Máximo 255 caracteres').optional(),
-    artwork_file: z.any().optional(), // FileList del input
-});
+/** Mismo mensaje que StoreOrderRequest::validateDimensions. */
+export const dimensionRequired = (label) =>
+    `Escribe el ${label}: este producto se cotiza por medidas.`;
+
+// Campos de la tabla order_items. `requires_dimensions` se copia del producto
+// al elegirlo: si es true, ancho y alto (cm) son obligatorios y se cobra por m²;
+// si no, se ignoran.
+export const orderItemSchema = z
+    .object({
+        product_id: z.number({ error: 'Elige un producto' }),
+        requires_dimensions: z.boolean().optional(),
+        quantity: requiredNumber.refine((v) => v > 0, 'Debe ser mayor a 0'),
+        width: z.any(), // número, NaN o '' (input vacío)
+        height: z.any(),
+        unit_price: requiredNumber.refine(
+            (v) => v >= 0,
+            'No puede ser negativo'
+        ),
+        notes: z.string().max(255, 'Máximo 255 caracteres').optional(),
+        artwork_file: z.any().optional(), // FileList del input
+    })
+    .superRefine((item, ctx) => {
+        if (!item.requires_dimensions) return;
+        for (const [field, label] of [
+            ['width', 'ancho'],
+            ['height', 'alto'],
+        ]) {
+            const v = item[field];
+            const message =
+                typeof v !== 'number' || Number.isNaN(v) || v <= 0
+                    ? dimensionRequired(label)
+                    : !hasTwoDecimals(v)
+                      ? 'Máximo 2 decimales'
+                      : null;
+            if (message)
+                ctx.addIssue({ code: 'custom', path: [field], message });
+        }
+    });
 
 // Campos de la tabla orders
 // Anticipo opcional (tabla payments). Solo se valida si `enabled`.
@@ -120,6 +176,20 @@ export const orderSchema = z
         delivery: deliverySchema,
     })
     .superRefine(validateAmounts)
+    // El estado depende de si hay anticipo
+    .superRefine(({ order_status_id, payment }, ctx) => {
+        if (order_status_id == null) return; // ya lo marca "Elige un estado"
+        const withDeposit = !!payment?.enabled;
+        if (!allowedStatusIds(withDeposit).includes(order_status_id)) {
+            ctx.addIssue({
+                code: 'custom',
+                path: ['order_status_id'],
+                message: withDeposit
+                    ? STATUS_WITH_DEPOSIT
+                    : STATUS_WITHOUT_DEPOSIT,
+            });
+        }
+    })
     // Necesita order_date, así que va en el objeto completo
     .superRefine((values, ctx) => {
         const { enabled, delivery_datetime } = values.delivery;
@@ -206,6 +276,7 @@ export function deliveryFee(itemsTotal, hasDelivery) {
 
 export const emptyItem = {
     product_id: null,
+    requires_dimensions: false,
     quantity: 1,
     width: 0,
     height: 0,
@@ -221,9 +292,10 @@ export function today() {
 /*
  * Subtotal de una partida (solo para mostrarlo mientras se captura; el backend
  * lo recalcula y ese es el que se guarda). Debe coincidir con
- * OrdersController::subtotal():
+ * OrderItem::calculateSubtotal():
  *
- *   - Con ancho y alto mayores a 0 (en cm): (ancho/100) × (alto/100) × cantidad × precio
+ *   - Si el producto se cotiza por medidas (`requires_dimensions`) y hay ancho
+ *     y alto mayores a 0 (en cm): (ancho/100) × (alto/100) × cantidad × precio
  *   - Si no: cantidad × precio
  *
  * Se calcula con BigInt en centésimas para que sea exacto: en flotante
@@ -232,21 +304,26 @@ export function today() {
  */
 const hundredths = (v) => BigInt(Math.round((Number(v) || 0) * 100));
 
-/** true si la partida se cobra por m² (tiene ancho y alto). */
+/** true si la partida tiene ancho y alto (las guardadas sin medidas tienen 0). */
 export function hasDimensions(item) {
     return Number(item?.width) > 0 && Number(item?.height) > 0;
 }
 
-/** Área en m² de una partida con dimensiones, o null. */
+/** true si la partida que se captura se cobra por m². */
+export function chargedByArea(item) {
+    return !!item?.requires_dimensions && hasDimensions(item);
+}
+
+/** Área en m² de una partida que se cobra por m², o null. */
 export function itemArea(item) {
-    if (!hasDimensions(item)) return null;
+    if (!chargedByArea(item)) return null;
     return (Number(item.width) / 100) * (Number(item.height) / 100);
 }
 
 function itemSubtotalCents(item) {
     const amount = hundredths(item?.quantity) * hundredths(item?.unit_price); // ×10⁻⁴ pesos
 
-    if (!hasDimensions(item)) {
+    if (!chargedByArea(item)) {
         return (amount + 50n) / 100n; // → centavos, mitad hacia arriba
     }
 
@@ -303,8 +380,11 @@ export function toFormData(values) {
         const key = (field) => `items[${i}][${field}]`;
         fd.append(key('product_id'), item.product_id);
         fd.append(key('quantity'), item.quantity);
-        fd.append(key('width'), item.width);
-        fd.append(key('height'), item.height);
+        // Solo si el producto se cotiza por medidas; si no, el backend guarda 0
+        if (item.requires_dimensions) {
+            fd.append(key('width'), item.width);
+            fd.append(key('height'), item.height);
+        }
         fd.append(key('unit_price'), item.unit_price);
         if (item.notes) fd.append(key('notes'), item.notes);
         const file = item.artwork_file?.[0];

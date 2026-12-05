@@ -1,0 +1,127 @@
+# Neón Gonz POS — Frontend (React)
+
+Punto de venta de Neón Gonz (letreros de neón): clientes, productos, cotizaciones/órdenes, pagos y
+entregas. Consume la API Laravel de `../neongonz-pos` (ver su `CLAUDE.md` para reglas de negocio,
+modelo de datos y endpoints). La API está en otro origen: `VITE_API_URL=http://localhost:8000/api`.
+
+Textos de la UI, comentarios y nombres de pruebas en **español**. En la UI se dice "orden"
+(antes "cotización"; aún queda "cotización" en código, el PDF y la API).
+
+## Stack
+
+React 19 · Vite 8 · JavaScript (sin TypeScript; alias `@/` → `src/`) · Tailwind CSS 4 · shadcn/ui
+sobre **Base UI** (`@base-ui/react`, no Radix) · React Router 7 · TanStack Query 5 · axios ·
+react-hook-form + zod 4 · zustand (sesión) · sonner (toasts) · date-fns + react-day-picker ·
+lucide-react · vite-plugin-pwa · Vitest 5 + Testing Library (jsdom) · pnpm.
+
+## Comandos
+
+```bash
+pnpm dev                 # http://localhost:5173 (el backend: php artisan serve en ../neongonz-pos)
+pnpm test:run            # todas las pruebas una vez (pnpm test = modo watch)
+pnpm test:run src/pages/Orders/OrderDetail.test.jsx
+pnpm build
+npx eslint src/archivo.jsx   # lint de lo que tocaste
+```
+
+`eslint src` ya tiene errores preexistentes en `src/components/ui/*`, `hooks/use-mobile.js`,
+`pages/Home.jsx` y `pages/NotFound.jsx`; no los arregles salvo que se pida. Prettier: 4 espacios,
+comillas simples, `;`, `trailingComma: es5`.
+
+## Estructura
+
+```
+src/
+  App.jsx               Rutas: GuestRoute (login, register) y ProtectedRoute + AppLayout
+  api/                  Hooks de React Query por recurso
+    resource.js         createResource(key, path): useList/useOne/useSave/usePatch/useDelete
+                        (customersApi, productsApi, categoriesApi, unitsApi)
+    orders.js           ordersApi, useOrdersPage, estados, métodos de pago, pagos, downloadInvoice
+    products.js, stations.js
+  components/           Compartidos: DatePicker/DateTimePicker, FormDialog, ConfirmDialog,
+                        ListState, PageHeader, RowActions, SearchInput, StationCombobox, LinkButton
+  components/ui/        Generados por shadcn (no editar a mano salvo necesidad)
+  lib/                  api.js (axios), errors.js, format.js, download.js, utils.js (cn)
+  pages/                Una carpeta por sección; pruebas y fixtures junto a cada página
+    Sales/              Nueva orden: NewOrderForm, orderSchema.js (zod + cálculos), DeliveryFields
+    Orders/             Historial, detalle, PaymentDialog, DeliveryDialog, AddItemDialog,
+                        SettleStatusDialog, balance.js, orderItems.js
+    Customers/, Products/ (productos, categorías, unidades, foto)
+  store/auth.js         zustand persistido en localStorage ('auth'): user, token
+  test/                 setup.js y utils.jsx (helpers de prueba)
+```
+
+Rutas: `/`, `/sales` (nueva orden), `/sales/history`, `/sales/history/:id`, `/products`
+(`new`, `:id/edit`, `categories`, `units`), `/customers` (`new`, `:id/edit`), `/login`, `/register`.
+
+## Convenciones
+
+- **Peticiones:** siempre con `api` de `@/lib/api` (agrega `Bearer` del store; un 401 cierra la
+  sesión). Datos del servidor con React Query; las llaves empiezan con el nombre del recurso
+  (`['orders', ...]`) para invalidar todo de un golpe.
+- **Formularios:** react-hook-form + `zodResolver`. Componentes controlados (Select, Combobox,
+  Switch, DatePicker) van con `<Controller>`. Errores 422 de Laravel con
+  `applyServerErrors(error, setError)` (las llaves `items.0.product_id` coinciden con los campos);
+  otros errores con `toast.error(errorMessage(error))`.
+- **UI:** componentes de `@/components/ui` con la estructura `Field`/`FieldLabel`/`FieldError`.
+  Base UI usa la prop `render` en lugar de `asChild` (p. ej. `<PopoverTrigger render={<Button />}>`).
+  En código propio `cn` se importa de `@/lib/utils`; los archivos de `ui/` usan el paquete `cn`.
+- **Fechas:** usar `DatePicker` (valor `YYYY-MM-DD`) y `DateTimePicker` (`YYYY-MM-DDTHH:mm`) de
+  `@/components/DatePicker`, no `<input type="date">`. Mostrar con `formatDate`/`formatDateTime` de
+  `@/lib/format` (evitan el desfase de zona horaria). Hoy: `todayYmd()`.
+- **Buscar clientes:** `matchesCustomer(query, customer)` de `@/lib/format` (listado de clientes y
+  combobox de Nueva orden, con la prop `filter` de Base UI). Cada palabra debe estar en nombre, correo
+  o teléfono; si la búsqueda parece teléfono, compara solo dígitos ("55 1234-56" ↔ "5512345678").
+  El historial busca en el servidor con la misma regla (`Customer::scopeMatching`).
+- **Dinero:** `money`/`formatMoney` de `@/lib/format` (es-MX, MXN). Los montos llegan como string
+  (`"1500.00"`). Los saldos se comparan en centavos (`toCents` en `pages/Orders/balance.js`).
+- **Productos por medidas:** `requires_dimensions` del producto ("Se cotiza por medidas" en
+  `ProductForm`; marca "Por medidas" en `ProductsList`). Al elegir el producto en `NewOrderForm` se copia a la partida
+  (`items.N.requires_dimensions`): si es true se muestran y exigen ancho y alto (cm) y el precio es
+  por m²; si no, se ocultan, no se envían y se cobra cantidad × precio. `chargedByArea(item)` decide
+  el cálculo; `hasDimensions(item)` sirve para partidas guardadas (las que no van por medidas tienen 0).
+- **Cálculos de la orden** (`pages/Sales/orderSchema.js`) replican los del servidor: subtotal por m²
+  si el producto va por medidas y hay ancho y alto (cm), `MAX_MONEY`, cuota de entrega (`DELIVERY_FEE` $25 por debajo de
+  `DELIVERY_FEE_BELOW` $500). El servidor manda; si cambian allá, cambiar aquí también.
+- **Estado al crear una orden** (`ORDER_STATUS` y `allowedStatusIds` en `orderSchema.js`, igual que
+  `OrderStatus::allowedOnCreate`): sin anticipo queda fija en 1 "Pendiente de pago" (el selector se
+  deshabilita); con anticipo solo 2 Por confirmar diseño, 3 En proceso, 4 Lista para entrega o
+  5 Finalizada. Al activar o quitar el anticipo, `NewOrderForm` cambia al primer estado permitido.
+  Al editar desde el detalle se puede elegir cualquier estado.
+- **Agregar/quitar productos en el detalle** (`OrderDetail` › `ItemsCard`): "Agregar producto" abre
+  `AddItemDialog` (mismo `orderItemSchema` que Nueva orden, incluidas las medidas) y cada partida
+  tiene "Quitar" con confirmación (deshabilitado si es la única). Ambos usan `useSaveOrderItems`:
+  `POST /orders/{id}` multipart con `_method=PATCH` y la **lista completa** de partidas
+  (`orderItems.js`: las guardadas se reenvían tal cual con su `id`; la que falta se elimina). El
+  servidor recalcula total y cuota y regenera el PDF. Errores 422 `items.N.*` de la partida nueva van
+  a su campo; los demás (p. ej. `total` menor que lo pagado) a un toast.
+- **Estado al liquidar:** si un pago (nuevo o editado) deja el saldo en 0 y había saldo,
+  `PaymentDialog` llama a `onSettled` y `SettleStatusDialog` ("Orden liquidada") pregunta el estado:
+  2 a 5 (`allowedStatusIds(true)`), preseleccionando el actual si está ahí o "Por confirmar diseño".
+  Guarda con `PATCH /orders/{id}`; "Cancelar" lo deja como está. El modal es solo del frontend, pero
+  el servidor rechaza (422) poner en 1 "Pendiente de pago" una orden pagada; por eso el selector de
+  estado del detalle deshabilita esa opción cuando `orderBalance(order).isPaid`.
+- **Archivos:** las órdenes con archivos de arte se mandan como multipart (`toFormData`). Para editar
+  con archivos se usa `POST` + `_method=PUT`, porque PHP no lee archivos en PUT (ver la foto en
+  `api/products.js`). El PDF se descarga con `downloadInvoice(id)`, que toma
+  el nombre del header `Content-Disposition` (el backend lo expone por CORS) y si no, usa
+  `cotizacion-{id}.pdf`.
+
+## Pruebas
+
+- Vitest sin `globals`: importar `describe/it/expect/vi` de `vitest`.
+- Se mockea axios por módulo: `vi.mock('@/lib/api', () => ({ api }))` con `api.get/post/...` como
+  `vi.fn()`; `fakeGet({ '/ruta': datos | (params) => datos })` responde 404 a lo que no esté.
+- `renderRoute(<Página />, { path, url })` monta con router, React Query (sin reintentos) y Toaster;
+  `screen.getByTestId('location')` tiene la URL actual.
+- `pickDate(user, trigger, 'YYYY-MM-DD', 'HH:mm'?)` elige una fecha en DatePicker/DateTimePicker.
+- Los popovers y listas de Base UI se renderizan en portal: buscarlos con `screen`, no con
+  `within(dialog)`.
+- Fixtures por sección en `pages/*/fixtures.js`.
+
+## Pendientes y notas
+
+- `--brand` en `src/index.css` es un color placeholder (igual que `BUSINESS_BRAND_COLOR` del PDF).
+- `README.md` es todavía la plantilla de Vite.
+- `msw` está instalado pero las pruebas no lo usan (mockean `@/lib/api`).
+- PWA con `registerType: 'prompt'` (`registerSW` en `main.jsx`); `dev-dist/` se regenera en dev.

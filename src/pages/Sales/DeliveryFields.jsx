@@ -8,7 +8,7 @@ import {
     FieldGroup,
     FieldLabel,
 } from '@/components/ui/field';
-import { Input } from '@/components/ui/input';
+import { DateTimePicker } from '@/components/DatePicker';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import { DELIVERY_FEE_NOTE } from './orderSchema';
@@ -20,7 +20,6 @@ import { DELIVERY_FEE_NOTE } from './orderSchema';
  */
 export function DeliveryInputs({
     control,
-    register,
     errors,
     prefix = '',
     minDate,
@@ -62,12 +61,18 @@ export function DeliveryInputs({
                 <FieldLabel htmlFor={id('delivery_datetime')}>
                     Fecha y hora
                 </FieldLabel>
-                <Input
-                    id={id('delivery_datetime')}
-                    type="datetime-local"
-                    min={minDate ? `${minDate}T00:00` : undefined}
-                    aria-invalid={!!errors?.delivery_datetime}
-                    {...register(name('delivery_datetime'))}
+                <Controller
+                    control={control}
+                    name={name('delivery_datetime')}
+                    render={({ field }) => (
+                        <DateTimePicker
+                            id={id('delivery_datetime')}
+                            value={field.value}
+                            onChange={field.onChange}
+                            min={minDate}
+                            invalid={!!errors?.delivery_datetime}
+                        />
+                    )}
                 />
                 <FieldError errors={[errors?.delivery_datetime]} />
             </Field>
@@ -76,7 +81,7 @@ export function DeliveryInputs({
 }
 
 /** Entrega opcional de la cotización nueva (campos `delivery.*`). */
-export default function DeliveryFields({ control, register, errors }) {
+export default function DeliveryFields({ control, errors }) {
     const [enabled, orderDate] = useWatch({
         control,
         name: ['delivery.enabled', 'order_date'],
@@ -111,7 +116,6 @@ export default function DeliveryFields({ control, register, errors }) {
             {enabled && (
                 <DeliveryInputs
                     control={control}
-                    register={register}
                     errors={errors}
                     prefix="delivery"
                     minDate={orderDate}

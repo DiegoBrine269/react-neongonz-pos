@@ -1,15 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { matches } from '@/lib/format';
-import { fakeGet, httpError, renderRoute } from '@/test/utils';
 import {
+    fakeGet,
+    formDataToObject,
+    httpError,
+    pickDate,
+    renderRoute,
+} from '@/test/utils';
+import {
+    catalog,
     delivery,
     detail,
     paymentMethods,
     stations,
     statuses,
 } from './fixtures';
+import { statuses as statusCatalog } from '@/pages/Sales/fixtures';
 import OrderDetail from './OrderDetail';
 
 const api = vi.hoisted(() => ({
@@ -21,18 +29,23 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock('@/lib/api', () => ({ api }));
 
-function setup(order = detail(), { url = '/sales/history/12' } = {}) {
+function setup(
+    order = detail(),
+    { url = '/sales/history/12', routes = {} } = {}
+) {
     api.get.mockImplementation(
         fakeGet({
             ...(order && { '/orders/12': order }),
             '/order-statuses': statuses,
             '/payment-methods': paymentMethods,
+            '/products': catalog,
             // Búsqueda del servidor por nombre
             '/stations': ({ search }) =>
                 stations.filter((s) => matches(search, s.name)),
             '/orders/12/invoice': new Blob(['%PDF-1.7'], {
                 type: 'application/pdf',
             }),
+            ...routes,
         })
     );
     renderRoute(<OrderDetail />, { path: '/sales/history/:id', url });
@@ -332,10 +345,13 @@ describe('OrderDetail', () => {
             await user.click(screen.getByRole('button', { name }));
             return screen.findByRole('dialog');
         };
-        const setDatetime = (dialog, value) =>
-            fireEvent.change(within(dialog).getByLabelText('Fecha y hora'), {
-                target: { value },
-            });
+        const setDatetime = (user, dialog, value) =>
+            pickDate(
+                user,
+                within(dialog).getByLabelText('Fecha y hora'),
+                value.slice(0, 10),
+                value.slice(11, 16)
+            );
 
         it('muestra la estación, el sistema, la línea y la hora', async () => {
             setup(detail({ delivery: delivery() }));
@@ -371,7 +387,7 @@ describe('OrderDetail', () => {
             // Debajo dice a qué sistema y línea pertenece
             expect(within(dialog).getByText('Línea 2')).toBeInTheDocument();
 
-            setDatetime(dialog, '2026-12-05T15:30');
+            await setDatetime(user, dialog, '2026-12-05T15:30');
             await user.click(
                 within(dialog).getByRole('button', {
                     name: 'Programar entrega',
@@ -415,14 +431,19 @@ describe('OrderDetail', () => {
                 within(dialog).getByText('Elige la fecha y hora de entrega.')
             ).toBeInTheDocument();
 
-            // La cotización es del 1 dic 2026
-            setDatetime(dialog, '2026-11-30T10:00');
-            await user.click(submit);
+            // La cotización es del 1 dic 2026: el calendario no deja elegir antes
+            await user.click(within(dialog).getByLabelText('Fecha y hora'));
+            const calendar = await screen.findByRole('grid');
             expect(
-                await within(dialog).findByText(
-                    'La entrega no puede ser antes de la fecha de la cotización.'
-                )
-            ).toBeInTheDocument();
+                within(calendar).getByRole('button', {
+                    name: /, 30 de noviembre de 2026/,
+                })
+            ).toBeDisabled();
+            expect(
+                within(calendar).getByRole('button', {
+                    name: /, 1 de diciembre de 2026/,
+                })
+            ).toBeEnabled();
             expect(api.patch).not.toHaveBeenCalled();
         });
 
@@ -437,11 +458,11 @@ describe('OrderDetail', () => {
             expect(within(dialog).getByLabelText('Estación')).toHaveValue(
                 'Zócalo'
             );
-            expect(within(dialog).getByLabelText('Fecha y hora')).toHaveValue(
-                '2026-12-05T15:30'
-            );
+            expect(
+                within(dialog).getByLabelText('Fecha y hora')
+            ).toHaveTextContent('5 dic 2026, 15:30 h');
 
-            setDatetime(dialog, '2026-12-06T10:00');
+            await setDatetime(user, dialog, '2026-12-06T10:00');
             await user.click(
                 within(dialog).getByRole('button', { name: 'Guardar cambios' })
             );
@@ -573,7 +594,7 @@ describe('OrderDetail', () => {
                 await user.click(
                     await screen.findByRole('option', { name: /Zócalo/ })
                 );
-                setDatetime(dialog, '2026-12-05T15:30');
+                await setDatetime(user, dialog, '2026-12-05T15:30');
                 await user.click(
                     within(dialog).getByRole('button', {
                         name: 'Programar entrega',
@@ -633,6 +654,426 @@ describe('OrderDetail', () => {
 
                 expect(await screen.findByText(message)).toBeInTheDocument();
             });
+        });
+    });
+});
+
+describe('OrderDetail › agregar y quitar productos', () => {
+    beforeEach(() => {
+        Object.values(api).forEach((fn) => fn.mockReset());
+    });
+
+    /** URL y cuerpo (FormData → objeto) del último api.post. */
+    const sent = () => {
+        const [url, body] = api.post.mock.calls.at(-1);
+        return { url, body: formDataToObject(body) };
+    };
+
+    // Las partidas guardadas se reenvían igual para conservarlas
+    const savedItems = {
+        'items[0][id]': '100',
+        'items[0][product_id]': '5',
+        'items[0][quantity]': '2',
+        'items[0][width]': '60',
+        'items[0][height]': '40',
+        'items[0][unit_price]': '1500',
+        'items[0][notes]': 'Rosa neón',
+        'items[1][id]': '101',
+        'items[1][product_id]': '6',
+        'items[1][quantity]': '1',
+        'items[1][width]': '0',
+        'items[1][height]': '0',
+        'items[1][unit_price]': '280',
+    };
+
+    async function openAddDialog(user) {
+        await screen.findByText('Letrero neón');
+        await user.click(
+            screen.getByRole('button', { name: 'Agregar producto' })
+        );
+        return screen.findByRole('dialog');
+    }
+
+    async function chooseProduct(user, name) {
+        await user.click(screen.getByRole('combobox', { name: 'Producto' }));
+        await user.click(
+            await screen.findByRole('option', { name: new RegExp(name) })
+        );
+    }
+
+    it('agrega un producto por pieza conservando las partidas actuales', async () => {
+        api.post.mockResolvedValue({ data: detail({ total: '1240.00' }) });
+        const user = setup();
+        const dialog = await openAddDialog(user);
+
+        await chooseProduct(user, 'Taza');
+        // Sin medidas y con el precio del catálogo
+        expect(within(dialog).queryByLabelText('Ancho (cm)')).toBeNull();
+        expect(within(dialog).getByLabelText('Precio unitario')).toHaveValue(
+            120
+        );
+        const quantity = within(dialog).getByLabelText('Cantidad');
+        await user.clear(quantity);
+        await user.type(quantity, '2');
+        expect(within(dialog).getByText('$240.00')).toBeInTheDocument();
+        await user.type(within(dialog).getByLabelText('Notas'), 'Blancas');
+        await user.click(
+            within(dialog).getByRole('button', { name: 'Agregar' })
+        );
+
+        await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+        expect(sent()).toEqual({
+            url: '/orders/12',
+            body: {
+                _method: 'PATCH',
+                ...savedItems,
+                'items[2][product_id]': '7',
+                'items[2][quantity]': '2',
+                'items[2][unit_price]': '120',
+                'items[2][notes]': 'Blancas',
+            },
+        });
+        expect(
+            await screen.findByText('Se agregó Taza. Nuevo total: $1,240.00.')
+        ).toBeInTheDocument();
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it('no ofrece productos desactivados', async () => {
+        const user = setup();
+        await openAddDialog(user);
+
+        await user.click(screen.getByRole('combobox', { name: 'Producto' }));
+        await screen.findByRole('option', { name: /Taza/ });
+        expect(
+            screen.queryByRole('option', { name: /Descontinuado/ })
+        ).not.toBeInTheDocument();
+    });
+
+    it('un producto por medidas pide ancho y alto y manda el archivo de arte', async () => {
+        api.post.mockResolvedValue({ data: detail({ total: '1360.00' }) });
+        const user = setup();
+        const dialog = await openAddDialog(user);
+
+        await chooseProduct(user, 'Letrero neón');
+        expect(within(dialog).getByLabelText('Precio por m²')).toHaveValue(
+            1500
+        );
+
+        // Sin medidas no se guarda
+        await user.click(
+            within(dialog).getByRole('button', { name: 'Agregar' })
+        );
+        expect(
+            await within(dialog).findByText(
+                'Escribe el ancho: este producto se cotiza por medidas.'
+            )
+        ).toBeInTheDocument();
+        expect(api.post).not.toHaveBeenCalled();
+
+        await user.type(within(dialog).getByLabelText('Ancho (cm)'), '80');
+        await user.type(within(dialog).getByLabelText('Alto (cm)'), '50');
+        // 0.8 × 0.5 × 1 × $1,500 = $600
+        expect(within(dialog).getByText('$600.00')).toBeInTheDocument();
+        const file = new File(['arte'], 'arte.png', { type: 'image/png' });
+        await user.upload(
+            within(dialog).getByLabelText('Archivo de arte'),
+            file
+        );
+        await user.click(
+            within(dialog).getByRole('button', { name: 'Agregar' })
+        );
+
+        await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+        expect(sent().body).toMatchObject({
+            'items[2][product_id]': '5',
+            'items[2][width]': '80',
+            'items[2][height]': '50',
+            'items[2][quantity]': '1',
+            'items[2][unit_price]': '1500',
+        });
+        expect(sent().body['items[2][artwork_file]']).toBeInstanceOf(File);
+    });
+
+    it('muestra en el diálogo los errores 422 de la partida nueva y en un toast los generales', async () => {
+        const total =
+            'El total ($100,000,000.00) supera el máximo de $99,999,999.99. Divide la cotización en varias.';
+        api.post.mockRejectedValue(
+            httpError(422, {
+                message: 'Datos inválidos',
+                errors: {
+                    'items.2.unit_price': ['El precio no es válido.'],
+                    total: [total],
+                },
+            })
+        );
+        const user = setup();
+        const dialog = await openAddDialog(user);
+        await chooseProduct(user, 'Taza');
+        await user.click(
+            within(dialog).getByRole('button', { name: 'Agregar' })
+        );
+
+        expect(
+            await within(dialog).findByText('El precio no es válido.')
+        ).toBeInTheDocument();
+        expect(await screen.findByText(total)).toBeInTheDocument();
+    });
+
+    it('quita un producto tras confirmar', async () => {
+        api.post.mockResolvedValue({
+            data: detail({ total: '280.00', items: [detail().items[1]] }),
+        });
+        const user = setup();
+        await screen.findByText('Letrero neón');
+
+        await user.click(
+            screen.getByRole('button', { name: 'Quitar Letrero neón' })
+        );
+        const confirm = await screen.findByRole('alertdialog');
+        expect(
+            within(confirm).getByText('¿Quitar Letrero neón?')
+        ).toBeInTheDocument();
+        expect(
+            within(confirm).getByText(/Se descontará su subtotal de \$720\.00/)
+        ).toBeInTheDocument();
+        await user.click(
+            within(confirm).getByRole('button', { name: 'Quitar' })
+        );
+
+        await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+        // Solo se reenvía la partida que se queda
+        expect(sent()).toEqual({
+            url: '/orders/12',
+            body: {
+                _method: 'PATCH',
+                'items[0][id]': '101',
+                'items[0][product_id]': '6',
+                'items[0][quantity]': '1',
+                'items[0][width]': '0',
+                'items[0][height]': '0',
+                'items[0][unit_price]': '280',
+            },
+        });
+        expect(
+            await screen.findByText(
+                'Se quitó Letrero neón. Nuevo total: $280.00.'
+            )
+        ).toBeInTheDocument();
+    });
+
+    it('no deja quitar el único producto', async () => {
+        setup(detail({ items: [detail().items[0]] }));
+        await screen.findByText('Letrero neón');
+
+        expect(
+            screen.getByRole('button', { name: 'Quitar Letrero neón' })
+        ).toBeDisabled();
+    });
+
+    it('si el total quedaría por debajo de lo pagado, muestra el error', async () => {
+        const message =
+            'El nuevo total ($280.00) es menor que lo ya pagado ($400.00). Ajusta o elimina pagos primero.';
+        api.post.mockRejectedValue(
+            httpError(422, { message, errors: { total: [message] } })
+        );
+        const user = setup();
+        await screen.findByText('Letrero neón');
+
+        await user.click(
+            screen.getByRole('button', { name: 'Quitar Letrero neón' })
+        );
+        const confirm = await screen.findByRole('alertdialog');
+        await user.click(
+            within(confirm).getByRole('button', { name: 'Quitar' })
+        );
+
+        expect(await screen.findByText(message)).toBeInTheDocument();
+    });
+});
+
+describe('OrderDetail › estado al liquidar', () => {
+    beforeEach(() => {
+        Object.values(api).forEach((fn) => fn.mockReset());
+    });
+
+    // Catálogo real: 1 Pendiente de pago … 6 Cancelada. Saldo: $600.
+    const setupCatalog = (order = detail()) =>
+        setup(order, { routes: { '/order-statuses': statusCatalog } });
+
+    async function pay(user, amount) {
+        await screen.findByText('Letrero neón');
+        await user.click(
+            screen.getByRole('button', { name: /Registrar pago/ })
+        );
+        const dialog = await screen.findByRole('dialog');
+        if (amount != null) {
+            const input = within(dialog).getByLabelText('Monto');
+            await user.clear(input);
+            await user.type(input, String(amount));
+        }
+        await user.click(
+            within(dialog).getByRole('button', { name: 'Registrar pago' })
+        );
+    }
+
+    it('al liquidar pregunta el estado entre 2 y 5 y lo guarda', async () => {
+        api.post.mockResolvedValue({ data: { id: 51 } });
+        api.patch.mockResolvedValue({
+            data: detail({ order_status_id: 5, status: statusCatalog[4] }),
+        });
+        const user = setupCatalog();
+
+        await pay(user); // el monto prellenado es el saldo completo
+
+        const dialog = await screen.findByRole('dialog', {
+            name: 'Orden liquidada',
+        });
+        expect(
+            within(dialog).getByText(
+                'La orden #12 quedó pagada. ¿En qué estado queda?'
+            )
+        ).toBeInTheDocument();
+        // Estaba en "Pendiente de pago": se propone "Por confirmar diseño"
+        const select = within(dialog).getByLabelText('Estado');
+        expect(select).toHaveTextContent('Por confirmar diseño');
+
+        await user.click(select);
+        const options = await screen.findAllByRole('option');
+        expect(options.map((o) => o.textContent)).toEqual([
+            'Por confirmar diseño',
+            'En proceso',
+            'Lista para entrega',
+            'Finalizada',
+        ]);
+        await user.click(screen.getByRole('option', { name: 'Finalizada' }));
+        await user.click(
+            within(dialog).getByRole('button', { name: 'Guardar estado' })
+        );
+
+        await waitFor(() =>
+            expect(api.patch).toHaveBeenCalledWith('/orders/12', {
+                order_status_id: 5,
+            })
+        );
+        expect(
+            await screen.findByText('Estado cambiado a “Finalizada”.')
+        ).toBeInTheDocument();
+        await waitFor(() =>
+            expect(
+                screen.queryByRole('dialog', { name: 'Orden liquidada' })
+            ).not.toBeInTheDocument()
+        );
+    });
+
+    it('propone el estado actual si ya es uno de los permitidos', async () => {
+        api.post.mockResolvedValue({ data: { id: 51 } });
+        const user = setupCatalog(
+            detail({ order_status_id: 3, status: statusCatalog[2] })
+        );
+
+        await pay(user);
+
+        const dialog = await screen.findByRole('dialog', {
+            name: 'Orden liquidada',
+        });
+        expect(within(dialog).getByLabelText('Estado')).toHaveTextContent(
+            'En proceso'
+        );
+    });
+
+    it('con "Cancelar" deja el estado como está', async () => {
+        api.post.mockResolvedValue({ data: { id: 51 } });
+        const user = setupCatalog();
+
+        await pay(user);
+        const dialog = await screen.findByRole('dialog', {
+            name: 'Orden liquidada',
+        });
+        await user.click(
+            within(dialog).getByRole('button', { name: 'Cancelar' })
+        );
+
+        await waitFor(() =>
+            expect(
+                screen.queryByRole('dialog', { name: 'Orden liquidada' })
+            ).not.toBeInTheDocument()
+        );
+        expect(api.patch).not.toHaveBeenCalled();
+    });
+
+    it('un pago parcial no pregunta el estado', async () => {
+        api.post.mockResolvedValue({ data: { id: 51 } });
+        const user = setupCatalog();
+
+        await pay(user, 100);
+
+        await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+        expect(await screen.findAllByText('Pago registrado.')).not.toHaveLength(
+            0
+        );
+        expect(
+            screen.queryByRole('dialog', { name: 'Orden liquidada' })
+        ).not.toBeInTheDocument();
+    });
+
+    it('también pregunta si al editar un pago se liquida la orden', async () => {
+        api.put.mockResolvedValue({ data: { id: 50 } });
+        const user = setupCatalog();
+        await screen.findByText('Recibo 1');
+
+        await user.click(
+            screen.getByRole('button', { name: /Acciones de pago/ })
+        );
+        await user.click(
+            await screen.findByRole('menuitem', { name: /Editar/ })
+        );
+        const dialog = await screen.findByRole('dialog');
+        await user.click(
+            within(dialog).getByRole('button', { name: 'Liquidar' })
+        );
+        await user.click(
+            within(dialog).getByRole('button', { name: 'Guardar cambios' })
+        );
+
+        expect(
+            await screen.findByRole('dialog', { name: 'Orden liquidada' })
+        ).toBeInTheDocument();
+    });
+
+    describe('selector de estado del resumen', () => {
+        async function openStatus(user) {
+            await screen.findByText('Letrero neón');
+            await user.click(screen.getByLabelText('Estado'));
+            return screen.findByRole('option', { name: 'Pendiente de pago' });
+        }
+
+        it('si la orden está pagada no deja regresar a Pendiente de pago', async () => {
+            const user = setupCatalog(
+                detail({ paid: '1000.00', order_status_id: 1 })
+            );
+
+            const pending = await openStatus(user);
+
+            expect(pending).toHaveAttribute('aria-disabled', 'true');
+            expect(
+                screen.getByText('Ya está pagada: elige otro estado.')
+            ).toBeInTheDocument();
+            await user.click(pending);
+            expect(api.patch).not.toHaveBeenCalled();
+        });
+
+        it('con saldo pendiente sí se puede elegir', async () => {
+            const user = setupCatalog(
+                detail({ paid: '400.00', order_status_id: 2 })
+            );
+
+            const pending = await openStatus(user);
+
+            expect(pending).not.toHaveAttribute('aria-disabled', 'true');
+            expect(
+                screen.queryByText('Ya está pagada: elige otro estado.')
+            ).not.toBeInTheDocument();
         });
     });
 });

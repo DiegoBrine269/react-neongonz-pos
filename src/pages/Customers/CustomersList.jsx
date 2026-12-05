@@ -18,7 +18,7 @@ import {
     TableRow,
 } from '@/components/ui/table';
 import { errorMessage } from '@/lib/errors';
-import { customerName, matches } from '@/lib/format';
+import { customerName, matchesCustomer } from '@/lib/format';
 
 const fullName = customerName;
 
@@ -30,7 +30,7 @@ export default function CustomersList() {
     const [toDelete, setToDelete] = useState(null);
 
     const rows = (customers.data ?? []).filter((c) =>
-        matches(search, fullName(c), c.email, c.phone)
+        matchesCustomer(search, c)
     );
 
     const confirmDelete = () => {

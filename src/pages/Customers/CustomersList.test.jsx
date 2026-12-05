@@ -79,6 +79,48 @@ describe('CustomersList', () => {
         expect(screen.queryByText('Luis Pérez')).not.toBeInTheDocument();
     });
 
+    it('busca por teléfono aunque se escriba con espacios o guiones', async () => {
+        setup([
+            ...customers,
+            {
+                id: 3,
+                first_name: 'Rosa',
+                last_name: 'Díaz',
+                email: null,
+                phone: '55 7777-8888',
+            },
+        ]);
+        await screen.findByText('Rosa Díaz');
+        const search = screen.getByLabelText('Buscar clientes');
+
+        // Guardado con separadores, buscado sin ellos
+        fireEvent.change(search, { target: { value: '557777' } });
+        expect(screen.getByText('Rosa Díaz')).toBeInTheDocument();
+        expect(screen.queryByText('Ana López')).not.toBeInTheDocument();
+
+        // Guardado sin separadores, buscado con ellos
+        fireEvent.change(search, { target: { value: '(55) 3333-44' } });
+        expect(screen.getByText('Luis Pérez')).toBeInTheDocument();
+        expect(screen.queryByText('Rosa Díaz')).not.toBeInTheDocument();
+    });
+
+    it('combina nombre y teléfono en cualquier orden', async () => {
+        setup();
+        await screen.findByText('Ana López');
+        const search = screen.getByLabelText('Buscar clientes');
+
+        fireEvent.change(search, { target: { value: 'lopez ana' } });
+        expect(screen.getByText('Ana López')).toBeInTheDocument();
+        expect(screen.queryByText('Luis Pérez')).not.toBeInTheDocument();
+
+        fireEvent.change(search, { target: { value: 'luis 5533' } });
+        expect(screen.getByText('Luis Pérez')).toBeInTheDocument();
+        expect(screen.queryByText('Ana López')).not.toBeInTheDocument();
+
+        fireEvent.change(search, { target: { value: 'ana 5533' } });
+        expect(screen.getByText('Sin resultados')).toBeInTheDocument();
+    });
+
     it('muestra "Sin resultados" cuando la búsqueda no coincide', async () => {
         setup();
         await screen.findByText('Ana López');

@@ -3,7 +3,7 @@ import NewOrderForm from './NewOrderForm';
 export default function Sales() {
     return (
         <div className="mx-auto max-w-6xl">
-            <h1>Nueva cotización</h1>
+            <h1>Nueva orden</h1>
             <NewOrderForm />
         </div>
     );

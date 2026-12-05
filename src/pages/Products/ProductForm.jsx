@@ -64,6 +64,7 @@ const schema = z.object({
     price: optionalMoney,
     cost: optionalMoney,
     is_active: z.boolean(),
+    requires_dimensions: z.boolean(),
 });
 
 const empty = {
@@ -75,6 +76,7 @@ const empty = {
     price: '',
     cost: '',
     is_active: true,
+    requires_dimensions: false,
 };
 
 const toFormValues = (p) => ({
@@ -86,6 +88,7 @@ const toFormValues = (p) => ({
     price: p.price == null ? '' : Number(p.price),
     cost: p.cost == null ? '' : Number(p.cost),
     is_active: p.is_active,
+    requires_dimensions: !!p.requires_dimensions,
 });
 
 /** Crea (/products/new) o edita (/products/:id/edit) un producto. */
@@ -261,6 +264,33 @@ export default function ProductForm() {
                                     </FieldContent>
                                     <Switch
                                         id="is_active"
+                                        checked={field.value}
+                                        onCheckedChange={field.onChange}
+                                    />
+                                </Field>
+                            )}
+                        />
+
+                        <Controller
+                            control={control}
+                            name="requires_dimensions"
+                            render={({ field }) => (
+                                <Field
+                                    orientation="horizontal"
+                                    className="rounded-xl border p-3 sm:col-span-2"
+                                >
+                                    <FieldContent>
+                                        <FieldLabel htmlFor="requires_dimensions">
+                                            Se cotiza por medidas
+                                        </FieldLabel>
+                                        <FieldDescription>
+                                            En las órdenes pide ancho y alto
+                                            (cm) y cobra por m². Si no, se cobra
+                                            cantidad × precio.
+                                        </FieldDescription>
+                                    </FieldContent>
+                                    <Switch
+                                        id="requires_dimensions"
                                         checked={field.value}
                                         onCheckedChange={field.onChange}
                                     />

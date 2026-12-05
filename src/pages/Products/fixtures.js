@@ -41,6 +41,7 @@ export const products = [
         product_category_id: 3,
         unit_id: 1,
         is_active: true,
+        requires_dimensions: true,
         category: categories[0],
         unit: units[0],
     },

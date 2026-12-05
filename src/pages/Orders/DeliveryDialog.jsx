@@ -26,7 +26,6 @@ export default function DeliveryDialog({ order, onClose }) {
 
     const {
         control,
-        register,
         handleSubmit,
         setError,
         formState: { errors, isSubmitting },
@@ -85,7 +84,6 @@ export default function DeliveryDialog({ order, onClose }) {
         >
             <DeliveryInputs
                 control={control}
-                register={register}
                 errors={errors}
                 minDate={order.order_date}
                 className=""

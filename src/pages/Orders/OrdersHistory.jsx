@@ -8,7 +8,7 @@ import PageHeader from '@/components/PageHeader';
 import SearchInput from '@/components/SearchInput';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { DatePicker } from '@/components/DatePicker';
 import {
     Select,
     SelectContent,
@@ -104,17 +104,17 @@ export default function OrdersHistory() {
     const newButton = (
         <LinkButton to="/sales">
             <Plus />
-            Nueva cotización
+            Nueva orden
         </LinkButton>
     );
 
     return (
         <div className="mx-auto max-w-6xl">
             <PageHeader
-                title="Historial de cotizaciones"
+                title="Historial de órdenes"
                 description={
                     orders.data
-                        ? `${orders.data.total} cotizaciones${active ? ' con estos filtros' : ''}`
+                        ? `${orders.data.total} órdenes${active ? ' con estos filtros' : ''}`
                         : undefined
                 }
                 actions={newButton}
@@ -124,7 +124,7 @@ export default function OrdersHistory() {
                 <SearchInput
                     className="sm:max-w-none"
                     placeholder="Folio (#12) o cliente"
-                    aria-label="Buscar cotizaciones"
+                    aria-label="Buscar órdenes"
                     value={search}
                     onChange={(e) => onSearch(e.target.value)}
                 />
@@ -140,21 +140,23 @@ export default function OrdersHistory() {
                     value={filters.payment_status || 'all'}
                     onChange={(v) => update({ payment_status: v })}
                 />
-                <Input
-                    type="date"
+                <DatePicker
                     aria-label="Desde"
                     title="Desde"
+                    placeholder="Desde"
+                    clearable
                     value={filters.from}
                     max={filters.to || undefined}
-                    onChange={(e) => update({ from: e.target.value })}
+                    onChange={(from) => update({ from })}
                 />
-                <Input
-                    type="date"
+                <DatePicker
                     aria-label="Hasta"
                     title="Hasta"
+                    placeholder="Hasta"
+                    clearable
                     value={filters.to}
                     min={filters.from || undefined}
-                    onChange={(e) => update({ to: e.target.value })}
+                    onChange={(to) => update({ to })}
                 />
                 {active && (
                     <Button
@@ -175,13 +177,11 @@ export default function OrdersHistory() {
                 query={orders}
                 isEmpty={rows.length === 0}
                 emptyIcon={FileText}
-                emptyTitle={
-                    active ? 'Sin resultados' : 'Aún no hay cotizaciones'
-                }
+                emptyTitle={active ? 'Sin resultados' : 'Aún no hay órdenes'}
                 emptyDescription={
                     active
-                        ? 'Ninguna cotización coincide con los filtros.'
-                        : 'Las cotizaciones que guardes aparecerán aquí.'
+                        ? 'Ninguna orden coincide con los filtros.'
+                        : 'Las órdenes que guardes aparecerán aquí.'
                 }
                 emptyAction={!active && newButton}
             >

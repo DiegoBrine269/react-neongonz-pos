@@ -2,6 +2,7 @@ import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
 import { usePaymentMethods, useSavePayment } from '@/api/orders';
+import { DatePicker } from '@/components/DatePicker';
 import FormDialog from '@/components/FormDialog';
 import { Button } from '@/components/ui/button';
 import {
@@ -32,9 +33,16 @@ import { paymentSchema } from './paymentSchema';
 
 /**
  * Registra un pago nuevo (payment = null) o edita uno existente.
- * `balance` es el saldo pendiente actual de la cotización.
+ * `balance` es el saldo pendiente actual de la cotización. Si el pago deja el
+ * saldo en 0 (y había saldo), llama a `onSettled` para preguntar el estado.
  */
-export default function PaymentDialog({ orderId, balance, payment, onClose }) {
+export default function PaymentDialog({
+    orderId,
+    balance,
+    payment,
+    onClose,
+    onSettled,
+}) {
     const methods = usePaymentMethods();
     const save = useSavePayment();
     // Al editar, el propio pago no cuenta contra el saldo
@@ -62,7 +70,11 @@ export default function PaymentDialog({ orderId, balance, payment, onClose }) {
         try {
             await save.mutateAsync({ id: payment?.id, orderId, ...values });
             toast.success(payment ? 'Pago actualizado.' : 'Pago registrado.');
+            const settles =
+                toCents(balance) > 0 &&
+                toCents(values.amount) === toCents(maxAmount);
             onClose();
+            if (settles) onSettled?.();
         } catch (e) {
             if (!applyServerErrors(e, setError)) {
                 toast.error(errorMessage(e, 'No se pudo guardar el pago.'));
@@ -118,11 +130,17 @@ export default function PaymentDialog({ orderId, balance, payment, onClose }) {
 
                 <Field data-invalid={!!errors.payment_date}>
                     <FieldLabel htmlFor="payment-date">Fecha</FieldLabel>
-                    <Input
-                        id="payment-date"
-                        type="date"
-                        aria-invalid={!!errors.payment_date}
-                        {...register('payment_date')}
+                    <Controller
+                        control={control}
+                        name="payment_date"
+                        render={({ field }) => (
+                            <DatePicker
+                                id="payment-date"
+                                value={field.value}
+                                onChange={field.onChange}
+                                invalid={!!errors.payment_date}
+                            />
+                        )}
                     />
                     <FieldError errors={[errors.payment_date]} />
                 </Field>

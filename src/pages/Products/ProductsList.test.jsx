@@ -62,6 +62,18 @@ describe('ProductsList', () => {
         expect(screen.getByText('3 productos')).toBeInTheDocument();
     });
 
+    it('marca los productos que se cotizan por medidas', async () => {
+        setup();
+        await screen.findByRole('link', { name: 'Letrero neón' });
+
+        expect(
+            within(row('Letrero neón')).getByText('Por medidas')
+        ).toBeInTheDocument();
+        expect(
+            within(row('Caja de luz')).queryByText('Por medidas')
+        ).not.toBeInTheDocument();
+    });
+
     it('busca por nombre o SKU sin importar acentos', async () => {
         setup();
         await screen.findByText('Letrero neón');

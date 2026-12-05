@@ -18,6 +18,7 @@ import {
     useDownloadInvoice,
     useOrderStatuses,
     usePaymentMethods,
+    useSaveOrderItems,
 } from '@/api/orders';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import { StationMeta } from '@/components/StationCombobox';
@@ -59,10 +60,13 @@ import {
 } from '@/components/ui/table';
 import { errorMessage } from '@/lib/errors';
 import { customerName, formatDate, formatDateTime, money } from '@/lib/format';
-import { hasDimensions } from '@/pages/Sales/orderSchema';
+import { hasDimensions, ORDER_STATUS } from '@/pages/Sales/orderSchema';
+import AddItemDialog from './AddItemDialog';
 import { orderBalance, toCents } from './balance';
+import { itemsWithout } from './orderItems';
 import DeliveryDialog from './DeliveryDialog';
 import PaymentDialog from './PaymentDialog';
+import SettleStatusDialog from './SettleStatusDialog';
 
 const qty = new Intl.NumberFormat('es-MX', { maximumFractionDigits: 2 });
 
@@ -124,7 +128,7 @@ function OrderContent({ order }) {
     return (
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
             <div className="grid min-w-0 gap-6">
-                <ItemsCard items={order.items ?? []} />
+                <ItemsCard order={order} />
                 <DeliveryCard order={order} />
                 <PaymentsCard order={order} balance={balance} />
             </div>
@@ -136,9 +140,11 @@ function OrderContent({ order }) {
 function SummaryCard({ order, balance }) {
     const statuses = useOrderStatuses();
     const patchOrder = ordersApi.usePatch();
+    // Pagada: no puede regresar a "Pendiente de pago" (el servidor lo rechaza)
     const statusItems = (statuses.data ?? []).map((s) => ({
         value: s.id,
         label: s.name,
+        disabled: balance.isPaid && s.id === ORDER_STATUS.PENDING_PAYMENT,
     }));
 
     const changeStatus = (statusId) =>
@@ -196,12 +202,23 @@ function SummaryCard({ order, balance }) {
                         </SelectTrigger>
                         <SelectContent>
                             {statusItems.map((s) => (
-                                <SelectItem key={s.value} value={s.value}>
+                                <SelectItem
+                                    key={s.value}
+                                    value={s.value}
+                                    disabled={s.disabled}
+                                >
                                     {s.label}
                                 </SelectItem>
                             ))}
                         </SelectContent>
                     </Select>
+                    {balance.isPaid &&
+                        order.order_status_id ===
+                            ORDER_STATUS.PENDING_PAYMENT && (
+                            <p className="text-xs text-muted-foreground">
+                                Ya está pagada: elige otro estado.
+                            </p>
+                        )}
                 </div>
 
                 <Separator />
@@ -264,7 +281,27 @@ function Row({ label, value, strong }) {
     );
 }
 
-function ItemsCard({ items }) {
+function ItemsCard({ order }) {
+    const items = order.items ?? [];
+    const save = useSaveOrderItems();
+    const [adding, setAdding] = useState(false);
+    const [toRemove, setToRemove] = useState(null);
+    const onlyOne = items.length <= 1;
+
+    // El backend recibe la lista completa: la partida que no va, se elimina
+    const remove = () =>
+        save.mutate(
+            { orderId: order.id, items: itemsWithout(items, toRemove.id) },
+            {
+                onSuccess: (o) =>
+                    toast.success(
+                        `Se quitó ${toRemove.product?.name ?? 'el producto'}. Nuevo total: ${money.format(Number(o.total))}.`
+                    ),
+                onError: (e) => toast.error(errorMessage(e)),
+                onSettled: () => setToRemove(null),
+            }
+        );
+
     return (
         <Card>
             <CardHeader>
@@ -272,6 +309,12 @@ function ItemsCard({ items }) {
                 <CardDescription>
                     {items.length} {items.length === 1 ? 'partida' : 'partidas'}
                 </CardDescription>
+                <CardAction>
+                    <Button size="sm" onClick={() => setAdding(true)}>
+                        <Plus />
+                        Agregar producto
+                    </Button>
+                </CardAction>
             </CardHeader>
             <CardContent>
                 <div className="rounded-xl border">
@@ -290,6 +333,9 @@ function ItemsCard({ items }) {
                                 </TableHead>
                                 <TableHead className="text-right">
                                     Subtotal
+                                </TableHead>
+                                <TableHead className="w-12">
+                                    <span className="sr-only">Acciones</span>
                                 </TableHead>
                             </TableRow>
                         </TableHeader>
@@ -346,6 +392,24 @@ function ItemsCard({ items }) {
                                                 Number(item.subtotal)
                                             )}
                                         </TableCell>
+                                        <TableCell className="align-top">
+                                            <Button
+                                                size="icon-sm"
+                                                variant="ghost"
+                                                onClick={() =>
+                                                    setToRemove(item)
+                                                }
+                                                disabled={onlyOne}
+                                                title={
+                                                    onlyOne
+                                                        ? 'La orden debe tener al menos un producto'
+                                                        : undefined
+                                                }
+                                                aria-label={`Quitar ${item.product?.name ?? 'producto'}`}
+                                            >
+                                                <Trash2 />
+                                            </Button>
+                                        </TableCell>
                                     </TableRow>
                                 );
                             })}
@@ -353,6 +417,28 @@ function ItemsCard({ items }) {
                     </Table>
                 </div>
             </CardContent>
+
+            {adding && (
+                <AddItemDialog order={order} onClose={() => setAdding(false)} />
+            )}
+
+            <ConfirmDialog
+                open={!!toRemove}
+                onOpenChange={(open) => !open && setToRemove(null)}
+                title={
+                    toRemove
+                        ? `¿Quitar ${toRemove.product?.name ?? 'el producto'}?`
+                        : ''
+                }
+                description={
+                    toRemove
+                        ? `Se descontará su subtotal de ${money.format(Number(toRemove.subtotal))}${order.delivery ? ' y se recalculará la cuota de entrega' : ''}. El PDF se actualiza.`
+                        : undefined
+                }
+                confirmLabel="Quitar"
+                pending={save.isPending}
+                onConfirm={remove}
+            />
         </Card>
     );
 }
@@ -469,6 +555,8 @@ function PaymentsCard({ order, balance }) {
     // undefined = cerrado, null = nuevo, objeto = editar
     const [editing, setEditing] = useState(undefined);
     const [toDelete, setToDelete] = useState(null);
+    // Un pago liquidó la orden: se pregunta en qué estado queda
+    const [settled, setSettled] = useState(false);
     const payments = order.payments ?? [];
 
     const methodLabel = (value) =>
@@ -594,6 +682,14 @@ function PaymentsCard({ order, balance }) {
                     balance={balance.balance}
                     payment={editing}
                     onClose={() => setEditing(undefined)}
+                    onSettled={() => setSettled(true)}
+                />
+            )}
+
+            {settled && (
+                <SettleStatusDialog
+                    order={order}
+                    onClose={() => setSettled(false)}
                 />
             )}
 

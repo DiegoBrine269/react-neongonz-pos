@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { fakeGet, httpError, renderRoute } from '@/test/utils';
+import { fakeGet, httpError, pickDate, renderRoute } from '@/test/utils';
 import { listRows, page, statuses } from './fixtures';
 import OrdersHistory from './OrdersHistory';
 
@@ -27,7 +27,7 @@ describe('OrdersHistory', () => {
         api.get.mockReset();
     });
 
-    it('lista las cotizaciones con cliente, estado, total y saldo', async () => {
+    it('lista las órdenes con cliente, estado, total y saldo', async () => {
         setup();
 
         const row12 = (await screen.findByText('#12')).closest('tr');
@@ -41,7 +41,7 @@ describe('OrdersHistory', () => {
         expect(within(row11).getByText('Pagada')).toBeInTheDocument();
         expect(within(row11).getByText('1 producto')).toBeInTheDocument();
 
-        expect(screen.getByText('2 cotizaciones')).toBeInTheDocument();
+        expect(screen.getByText('2 órdenes')).toBeInTheDocument();
     });
 
     it('navega al detalle al hacer clic en la fila', async () => {
@@ -56,7 +56,7 @@ describe('OrdersHistory', () => {
         const user = setup();
         await screen.findByText('#12');
 
-        await user.type(screen.getByLabelText('Buscar cotizaciones'), 'ana');
+        await user.type(screen.getByLabelText('Buscar órdenes'), 'ana');
 
         await waitFor(() =>
             expect(ordersCalls().at(-1)).toEqual({ search: 'ana', page: 1 })
@@ -80,7 +80,7 @@ describe('OrdersHistory', () => {
                 page: 2,
             })
         );
-        expect(screen.getByLabelText('Desde')).toHaveValue('2026-12-01');
+        expect(screen.getByLabelText('Desde')).toHaveTextContent('1 dic 2026');
 
         await user.click(
             await screen.findByRole('button', { name: /Limpiar/ })
@@ -95,7 +95,7 @@ describe('OrdersHistory', () => {
         const user = setup({ url: '/sales/history?page=3' });
         const to = await screen.findByLabelText('Hasta');
 
-        await user.type(to, '2026-12-31');
+        await pickDate(user, to, '2026-12-31');
 
         await waitFor(() =>
             expect(ordersCalls().at(-1)).toEqual({ to: '2026-12-31', page: 1 })
@@ -116,13 +116,13 @@ describe('OrdersHistory', () => {
         expect(ordersCalls().at(-1)).toEqual({ page: 2 });
     });
 
-    it('muestra un estado vacío sin cotizaciones', async () => {
+    it('muestra un estado vacío sin órdenes', async () => {
         setup({ orders: () => page([]) });
         expect(
-            await screen.findByText('Aún no hay cotizaciones')
+            await screen.findByText('Aún no hay órdenes')
         ).toBeInTheDocument();
         expect(
-            screen.getAllByRole('link', { name: /Nueva cotización/ })
+            screen.getAllByRole('link', { name: /Nueva orden/ })
         ).not.toHaveLength(0);
     });
 

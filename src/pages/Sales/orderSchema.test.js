@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+    allowedStatusIds,
     deliveryFee,
     emptyDelivery,
     emptyPayment,
@@ -8,9 +9,12 @@ import {
     orderSchema,
     orderSummary,
     orderTotal,
+    STATUS_WITH_DEPOSIT,
+    STATUS_WITHOUT_DEPOSIT,
     toFormData,
 } from './orderSchema';
 
+/** Partida de un producto que se cobra por pieza (sin medidas). */
 const item = (overrides = {}) => ({
     product_id: 5,
     quantity: 1,
@@ -34,6 +38,10 @@ const order = (overrides = {}) => ({
 const issues = (values) =>
     orderSchema.safeParse(values).error?.issues.map((i) => i.path.join('.')) ??
     [];
+
+/** Partida de un producto que se cotiza por medidas. */
+const areaItem = (overrides = {}) =>
+    item({ requires_dimensions: true, ...overrides });
 
 describe('itemSubtotal (debe coincidir con OrderItem::calculateSubtotal)', () => {
     it.each([
@@ -64,8 +72,17 @@ describe('itemSubtotal (debe coincidir con OrderItem::calculateSubtotal)', () =>
             { width: 1000, height: 1000, quantity: 100, unit_price: 50000 },
             500000000,
         ],
-    ])('%s', (_, values, expected) => {
-        expect(itemSubtotal(item(values))).toBe(expected);
+    ])('por medidas, %s', (_, values, expected) => {
+        expect(itemSubtotal(areaItem(values))).toBe(expected);
+    });
+
+    it('si el producto no se cotiza por medidas, las ignora', () => {
+        expect(
+            itemSubtotal(
+                item({ width: 60, height: 40, quantity: 2, unit_price: 1500 })
+            )
+        ).toBe(3000);
+        expect(itemArea(item({ width: 60, height: 40 }))).toBeNull();
     });
 
     it('trata campos vacíos o NaN como 0', () => {
@@ -74,14 +91,19 @@ describe('itemSubtotal (debe coincidir con OrderItem::calculateSubtotal)', () =>
     });
 
     it('calcula el área en m² solo con ambas medidas', () => {
-        expect(itemArea(item({ width: 60, height: 40 }))).toBeCloseTo(0.24);
-        expect(itemArea(item({ width: 60 }))).toBeNull();
+        expect(itemArea(areaItem({ width: 60, height: 40 }))).toBeCloseTo(0.24);
+        expect(itemArea(areaItem({ width: 60 }))).toBeNull();
     });
 
     it('suma el total en centavos', () => {
         expect(
             orderTotal([
-                item({ width: 60, height: 40, quantity: 2, unit_price: 1500 }),
+                areaItem({
+                    width: 60,
+                    height: 40,
+                    quantity: 2,
+                    unit_price: 1500,
+                }),
                 item({ quantity: 1.5, unit_price: 99.99 }),
             ])
         ).toBe(869.99);
@@ -103,8 +125,40 @@ describe('orderSchema', () => {
 
     it('limita a 2 decimales', () => {
         expect(
-            issues(order({ items: [item({ width: 10.125, height: 5 })] }))
+            issues(order({ items: [areaItem({ width: 10.125, height: 5 })] }))
         ).toEqual(['items.0.width']);
+    });
+
+    describe('medidas', () => {
+        const itemIssues = (values) =>
+            orderSchema
+                .safeParse(order({ items: [values] }))
+                .error?.issues.map((i) => [i.path.join('.'), i.message]) ?? [];
+
+        it('un producto por pieza no las pide', () => {
+            expect(itemIssues(item({ width: NaN, height: '' }))).toEqual([]);
+        });
+
+        it.each([
+            ['vacías', { width: '', height: NaN }],
+            ['en 0', { width: 0, height: 0 }],
+            ['negativas', { width: -1, height: -5 }],
+        ])('un producto por medidas exige ancho y alto (%s)', (_, dims) => {
+            expect(itemIssues(areaItem(dims))).toEqual([
+                [
+                    'items.0.width',
+                    'Escribe el ancho: este producto se cotiza por medidas.',
+                ],
+                [
+                    'items.0.height',
+                    'Escribe el alto: este producto se cotiza por medidas.',
+                ],
+            ]);
+        });
+
+        it('acepta un producto por medidas con ancho y alto', () => {
+            expect(itemIssues(areaItem({ width: 60, height: 40 }))).toEqual([]);
+        });
     });
 
     it('rechaza un subtotal que no cabe en decimal(10,2), sin repetir el error en el total', () => {
@@ -112,7 +166,7 @@ describe('orderSchema', () => {
             issues(
                 order({
                     items: [
-                        item({
+                        areaItem({
                             width: 10000,
                             height: 10000,
                             quantity: 10,
@@ -140,6 +194,7 @@ describe('orderSchema', () => {
     describe('anticipo', () => {
         const withPayment = (payment) =>
             order({
+                order_status_id: 2, // con anticipo no puede ser "Pendiente de pago"
                 payment: {
                     ...emptyPayment,
                     enabled: true,
@@ -173,6 +228,46 @@ describe('orderSchema', () => {
     });
 });
 
+describe('estado al crear (debe coincidir con OrderStatus::allowedOnCreate)', () => {
+    const withDeposit = (statusId) =>
+        order({
+            order_status_id: statusId,
+            payment: {
+                ...emptyPayment,
+                enabled: true,
+                amount: 50,
+                method: 'efectivo',
+            },
+        });
+    const statusError = (values) =>
+        orderSchema
+            .safeParse(values)
+            .error?.issues.find((i) => i.path.join('.') === 'order_status_id')
+            ?.message;
+
+    it('sin anticipo solo permite Pendiente de pago', () => {
+        expect(allowedStatusIds(false)).toEqual([1]);
+        expect(issues(order({ order_status_id: 1 }))).toEqual([]);
+    });
+
+    it.each([2, 3, 4, 5, 6])(
+        'sin anticipo rechaza el estado %i',
+        (statusId) => {
+            expect(statusError(order({ order_status_id: statusId }))).toBe(
+                STATUS_WITHOUT_DEPOSIT
+            );
+        }
+    );
+
+    it.each([2, 3, 4, 5])('con anticipo acepta el estado %i', (statusId) => {
+        expect(issues(withDeposit(statusId))).toEqual([]);
+    });
+
+    it.each([1, 6])('con anticipo rechaza el estado %i', (statusId) => {
+        expect(statusError(withDeposit(statusId))).toBe(STATUS_WITH_DEPOSIT);
+    });
+});
+
 describe('cuota de entrega (debe coincidir con Order::deliveryFeeFor)', () => {
     it.each([
         ['con entrega, $499.99', 499.99, true, 25],
@@ -200,6 +295,7 @@ describe('cuota de entrega (debe coincidir con Order::deliveryFeeFor)', () => {
     it('el anticipo puede cubrir la cuota, pero no pasarse del total', () => {
         const values = (amount) =>
             order({
+                order_status_id: 2,
                 items: [item({ unit_price: 100 })],
                 payment: {
                     enabled: true,
@@ -311,10 +407,20 @@ describe('toFormData', () => {
             'order_status_id',
             'items[0][product_id]',
             'items[0][quantity]',
-            'items[0][width]',
-            'items[0][height]',
             'items[0][unit_price]',
         ]);
+
+        // Ancho y alto solo si el producto se cotiza por medidas
+        const byArea = toFormData(
+            order({
+                items: [
+                    item({ requires_dimensions: true, width: 60, height: 40 }),
+                ],
+            })
+        );
+        expect(byArea.get('items[0][width]')).toBe('60');
+        expect(byArea.get('items[0][height]')).toBe('40');
+        expect(byArea.has('items[0][requires_dimensions]')).toBe(false);
 
         const fd = toFormData(
             order({

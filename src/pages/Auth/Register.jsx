@@ -69,7 +69,7 @@ export default function Register() {
                 </p>
 
                 <div className="space-y-1.5">
-                    <Label htmlFor="name">asdsadsadasre</Label>
+                    <Label htmlFor="name">Nombre</Label>
                     <Input id="name" {...register('name')} />
                     {errors.name && (
                         <p className="text-sm text-destructive">

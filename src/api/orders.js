@@ -5,7 +5,8 @@ import {
     useQueryClient,
 } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import { saveBlob } from '@/lib/download';
+import { filenameFromDisposition, saveBlob } from '@/lib/download';
+import { itemsFormData } from '@/pages/Orders/orderItems';
 import { createResource } from './resource';
 
 export const ordersApi = createResource('orders', '/orders');
@@ -65,14 +66,32 @@ export function useDeletePayment() {
 }
 
 /**
+ * Reemplaza las partidas de una orden (agregar o quitar productos). `items` es
+ * la lista completa; ver pages/Orders/orderItems.js.
+ */
+export function useSaveOrderItems() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: ({ orderId, items }) =>
+            api.post(`/orders/${orderId}`, itemsFormData(items)).then(data),
+        onSuccess: () =>
+            queryClient.invalidateQueries({ queryKey: ['orders'] }),
+    });
+}
+
+/**
  * Descarga el PDF de la cotización (GET /orders/{id}/invoice). Se pide con el
- * token como blob porque el archivo vive en el disco privado.
+ * token como blob porque el archivo vive en el disco privado. El nombre sale
+ * del header Content-Disposition (expuesto en config/cors.php del backend).
  */
 export async function downloadInvoice(id) {
     const res = await api.get(`/orders/${id}/invoice`, {
         responseType: 'blob',
     });
-    saveBlob(res.data, `cotizacion-${id}.pdf`);
+    const filename =
+        filenameFromDisposition(res.headers?.['content-disposition']) ??
+        `cotizacion-${id}.pdf`;
+    saveBlob(res.data, filename);
 }
 
 export function useDownloadInvoice() {

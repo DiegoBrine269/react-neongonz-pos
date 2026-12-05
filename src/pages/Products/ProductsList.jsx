@@ -1,7 +1,15 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import LinkButton from '@/components/LinkButton';
-import { Eye, EyeOff, Package, Pencil, Plus, Trash2 } from 'lucide-react';
+import {
+    Eye,
+    EyeOff,
+    Package,
+    Pencil,
+    Plus,
+    Ruler,
+    Trash2,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { categoriesApi, productsApi } from '@/api/resource';
 import ConfirmDialog from '@/components/ConfirmDialog';
@@ -204,10 +212,25 @@ export default function ProductsList() {
                                                     >
                                                         {p.name}
                                                     </Link>
-                                                    <div className="truncate text-xs text-muted-foreground">
-                                                        {[p.sku, p.unit?.name]
-                                                            .filter(Boolean)
-                                                            .join(' · ')}
+                                                    <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+                                                        <span className="truncate">
+                                                            {[
+                                                                p.sku,
+                                                                p.unit?.name,
+                                                            ]
+                                                                .filter(Boolean)
+                                                                .join(' · ')}
+                                                        </span>
+                                                        {p.requires_dimensions && (
+                                                            <Badge
+                                                                variant="outline"
+                                                                className="shrink-0"
+                                                                title="En las órdenes pide ancho y alto y cobra por m²"
+                                                            >
+                                                                <Ruler />
+                                                                Por medidas
+                                                            </Badge>
+                                                        )}
                                                     </div>
                                                 </div>
                                             </div>

@@ -157,3 +157,39 @@ export const delivery = (overrides = {}) => ({
     station: stations[0],
     ...overrides,
 });
+
+/** Catálogo de productos (GET /products) para agregar a una orden. */
+export const catalog = [
+    {
+        id: 5,
+        name: 'Letrero neón',
+        price: '1500.00',
+        unit_id: 1,
+        is_active: true,
+        requires_dimensions: true,
+    },
+    {
+        id: 6,
+        name: 'Instalación',
+        price: '280.00',
+        unit_id: 1,
+        is_active: true,
+        requires_dimensions: false,
+    },
+    {
+        id: 7,
+        name: 'Taza',
+        price: '120.00',
+        unit_id: 1,
+        is_active: true,
+        requires_dimensions: false,
+    },
+    {
+        id: 8,
+        name: 'Descontinuado',
+        price: '10.00',
+        unit_id: 1,
+        is_active: false,
+        requires_dimensions: false,
+    },
+];

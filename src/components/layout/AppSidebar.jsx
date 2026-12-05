@@ -44,7 +44,7 @@ const sections = [
         icon: ShoppingCart,
         base: '/sales',
         items: [
-            { to: '/sales', label: 'Nueva cotización' },
+            { to: '/sales', label: 'Nueva orden' },
             { to: '/sales/history', label: 'Historial' },
             // { to: '/sales/corte', label: 'Corte de caja' },
         ],

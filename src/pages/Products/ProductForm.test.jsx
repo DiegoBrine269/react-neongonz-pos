@@ -81,6 +81,7 @@ describe('ProductForm', () => {
                     price: '1200',
                     cost: '700.5',
                     is_active: '1',
+                    requires_dimensions: '0',
                 },
             });
             expect(
@@ -89,6 +90,28 @@ describe('ProductForm', () => {
             expect(screen.getByTestId('location')).toHaveTextContent(
                 /^\/products$/
             );
+        });
+
+        it('marca si el producto se cotiza por medidas', async () => {
+            api.post.mockResolvedValue({
+                data: { id: 21, name: 'Letrero' },
+            });
+            const user = renderNew();
+            const byArea = screen.getByRole('switch', {
+                name: 'Se cotiza por medidas',
+            });
+            expect(byArea).not.toBeChecked();
+
+            await user.type(screen.getByLabelText('Nombre'), 'Letrero');
+            await choose(user, 'Categoría', 'Neón');
+            await choose(user, 'Unidad de medida', 'Metro cuadrado (m²)');
+            await user.click(byArea);
+            await user.click(
+                screen.getByRole('button', { name: 'Agregar producto' })
+            );
+
+            await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+            expect(sent().body).toMatchObject({ requires_dimensions: '1' });
         });
 
         it('calcula el margen mientras se escribe', async () => {
@@ -164,6 +187,9 @@ describe('ProductForm', () => {
                 )
             );
             expect(screen.getByLabelText('Precio de venta')).toHaveValue(150);
+            expect(
+                screen.getByRole('switch', { name: 'Se cotiza por medidas' })
+            ).toBeChecked();
 
             const price = screen.getByLabelText('Precio de venta');
             await user.clear(price);
@@ -179,6 +205,7 @@ describe('ProductForm', () => {
                     _method: 'PUT',
                     price: '175',
                     cost: '80',
+                    requires_dimensions: '1',
                     sku: 'NEON-1',
                 },
             });
@@ -214,6 +241,7 @@ describe('ProductForm', () => {
                     price: '',
                     cost: '',
                     is_active: '0',
+                    requires_dimensions: '0',
                     _method: 'PUT',
                 },
             });

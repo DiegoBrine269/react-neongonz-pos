@@ -5,6 +5,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { downloadInvoice } from '@/api/orders';
+import { DatePicker } from '@/components/DatePicker';
 import { Button } from '@/components/ui/button';
 import {
     Card,
@@ -44,17 +45,20 @@ import {
 } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
 import { Textarea } from '@/components/ui/textarea';
+import { matchesCustomer } from '@/lib/format';
 import {
-    DEFAULT_STATUS_NAME,
+    allowedStatusIds,
+    chargedByArea,
     emptyDelivery,
     emptyItem,
     emptyPayment,
-    hasDimensions,
     itemArea,
     itemSubtotal,
     money,
     orderSchema,
+    ORDER_STATUS,
     orderSummary,
+    STATUS_WITHOUT_DEPOSIT,
     toFormData,
     today,
 } from './orderSchema';
@@ -84,10 +88,11 @@ import {
 
 const customerLabel = (c) => `${c.first_name} ${c.last_name}`;
 
-const emptyOrder = (statusId = null) => ({
+// Sin anticipo, la orden nace como "Pendiente de pago"
+const emptyOrder = () => ({
     customer_id: null,
     order_date: today(),
-    order_status_id: statusId,
+    order_status_id: ORDER_STATUS.PENDING_PAYMENT,
     items: [emptyItem],
     payment: emptyPayment,
     delivery: emptyDelivery,
@@ -109,6 +114,7 @@ export default function NewOrderForm() {
         setValue,
         getValues,
         setError,
+        clearErrors,
         reset,
         formState: { errors, isSubmitting },
     } = useForm({
@@ -116,21 +122,23 @@ export default function NewOrderForm() {
         defaultValues: emptyOrder(),
     });
 
-    const statusItems = (statuses.data ?? []).map((s) => ({
-        value: s.id,
-        label: s.name,
-    }));
-    const defaultStatusId =
-        statuses.data?.find((s) => s.name === DEFAULT_STATUS_NAME)?.id ??
-        statuses.data?.[0]?.id ??
-        null;
+    // El estado depende del anticipo: sin él solo "Pendiente de pago";
+    // con él, de "Por confirmar diseño" a "Finalizada".
+    const withDeposit = !!useWatch({ control, name: 'payment.enabled' });
+    const allowedIds = allowedStatusIds(withDeposit);
+    const statusItems = (statuses.data ?? [])
+        .filter((s) => allowedIds.includes(s.id))
+        .map((s) => ({ value: s.id, label: s.name }));
 
-    // Cuando llegan los estados, preselecciona "En curso".
+    // Al activar o quitar el anticipo, si el estado elegido ya no se permite,
+    // pasa al primero permitido.
     useEffect(() => {
-        if (defaultStatusId && getValues('order_status_id') == null) {
-            setValue('order_status_id', defaultStatusId);
+        const ids = allowedStatusIds(withDeposit);
+        if (!ids.includes(getValues('order_status_id'))) {
+            setValue('order_status_id', ids[0]);
+            clearErrors('order_status_id');
         }
-    }, [defaultStatusId, getValues, setValue]);
+    }, [withDeposit, getValues, setValue, clearErrors]);
 
     const { fields, append, remove } = useFieldArray({
         control,
@@ -155,7 +163,7 @@ export default function NewOrderForm() {
         try {
             const order = await createOrder.mutateAsync(toFormData(values));
             setCreated(order);
-            reset(emptyOrder(defaultStatusId));
+            reset(emptyOrder());
             // PDF de la cotización; si falla, la cotización ya quedó guardada
             downloadInvoice(order.id).catch(() =>
                 toast.error(
@@ -210,6 +218,10 @@ export default function NewOrderForm() {
                                         <Combobox
                                             items={customers.data ?? []}
                                             itemToStringLabel={customerLabel}
+                                            // Por nombre o teléfono (ver matchesCustomer)
+                                            filter={(c, query) =>
+                                                matchesCustomer(query, c)
+                                            }
                                             isItemEqualToValue={(a, b) =>
                                                 a?.id === b?.id
                                             }
@@ -228,7 +240,7 @@ export default function NewOrderForm() {
                                                 placeholder={
                                                     customers.isLoading
                                                         ? 'Cargando clientes…'
-                                                        : 'Busca por nombre'
+                                                        : 'Busca por nombre o teléfono'
                                                 }
                                                 disabled={customers.isError}
                                                 aria-invalid={
@@ -294,11 +306,17 @@ export default function NewOrderForm() {
                                 <FieldLabel htmlFor="order_date">
                                     Fecha
                                 </FieldLabel>
-                                <Input
-                                    id="order_date"
-                                    type="date"
-                                    aria-invalid={!!errors.order_date}
-                                    {...register('order_date')}
+                                <Controller
+                                    control={control}
+                                    name="order_date"
+                                    render={({ field }) => (
+                                        <DatePicker
+                                            id="order_date"
+                                            value={field.value}
+                                            onChange={field.onChange}
+                                            invalid={!!errors.order_date}
+                                        />
+                                    )}
                                 />
                                 <FieldError errors={[errors.order_date]} />
                             </Field>
@@ -315,7 +333,10 @@ export default function NewOrderForm() {
                                             items={statusItems}
                                             value={field.value}
                                             onValueChange={field.onChange}
-                                            disabled={!statusItems.length}
+                                            disabled={
+                                                !withDeposit ||
+                                                !statusItems.length
+                                            }
                                         >
                                             <SelectTrigger
                                                 id="order_status_id"
@@ -345,10 +366,17 @@ export default function NewOrderForm() {
                                         </Select>
                                     )}
                                 />
-                                {statuses.isError && (
+                                {statuses.isError ? (
                                     <FieldDescription className="text-destructive">
                                         No se pudieron cargar los estados.
                                     </FieldDescription>
+                                ) : (
+                                    !withDeposit && (
+                                        <FieldDescription>
+                                            {STATUS_WITHOUT_DEPOSIT} Registra un
+                                            anticipo para elegir otro.
+                                        </FieldDescription>
+                                    )
                                 )}
                                 <FieldError errors={[errors.order_status_id]} />
                             </Field>
@@ -434,6 +462,38 @@ export default function NewOrderForm() {
                                                             field.onChange(
                                                                 p?.id ?? null
                                                             );
+                                                            // ¿Pide ancho y alto? Si sí y aún no
+                                                            // hay medidas, los deja vacíos.
+                                                            const byArea =
+                                                                !!p?.requires_dimensions;
+                                                            setValue(
+                                                                name(
+                                                                    'requires_dimensions'
+                                                                ),
+                                                                byArea
+                                                            );
+                                                            if (
+                                                                byArea &&
+                                                                !(
+                                                                    item?.width >
+                                                                        0 &&
+                                                                    item?.height >
+                                                                        0
+                                                                )
+                                                            ) {
+                                                                setValue(
+                                                                    name(
+                                                                        'width'
+                                                                    ),
+                                                                    ''
+                                                                );
+                                                                setValue(
+                                                                    name(
+                                                                        'height'
+                                                                    ),
+                                                                    ''
+                                                                );
+                                                            }
                                                             // Precio sugerido del catálogo
                                                             setValue(
                                                                 name(
@@ -505,24 +565,32 @@ export default function NewOrderForm() {
                                             />
                                         </Field>
 
-                                        <NumberField
-                                            id={id('width')}
-                                            label="Ancho"
-                                            suffix="cm"
-                                            error={itemErrors.width}
-                                            {...register(name('width'), {
-                                                valueAsNumber: true,
-                                            })}
-                                        />
-                                        <NumberField
-                                            id={id('height')}
-                                            label="Alto"
-                                            suffix="cm"
-                                            error={itemErrors.height}
-                                            {...register(name('height'), {
-                                                valueAsNumber: true,
-                                            })}
-                                        />
+                                        {item?.requires_dimensions && (
+                                            <>
+                                                <NumberField
+                                                    id={id('width')}
+                                                    label="Ancho"
+                                                    suffix="cm"
+                                                    error={itemErrors.width}
+                                                    {...register(
+                                                        name('width'),
+                                                        {
+                                                            valueAsNumber: true,
+                                                        }
+                                                    )}
+                                                />
+                                                <NumberField
+                                                    id={id('height')}
+                                                    label="Alto"
+                                                    suffix="cm"
+                                                    error={itemErrors.height}
+                                                    {...register(
+                                                        name('height'),
+                                                        { valueAsNumber: true }
+                                                    )}
+                                                />
+                                            </>
+                                        )}
                                         <NumberField
                                             id={id('quantity')}
                                             label="Cantidad"
@@ -535,7 +603,7 @@ export default function NewOrderForm() {
                                         <NumberField
                                             id={id('unit_price')}
                                             label={
-                                                hasDimensions(item)
+                                                item?.requires_dimensions
                                                     ? 'Precio por m²'
                                                     : 'Precio unitario'
                                             }
@@ -546,12 +614,13 @@ export default function NewOrderForm() {
                                             })}
                                         />
 
-                                        <p className="-mt-2 text-xs text-muted-foreground sm:col-span-2 xl:col-span-4">
-                                            Si capturas ancho y alto, se cobra
-                                            por m²: ancho × alto × cantidad ×
-                                            precio. Déjalos en 0 para cobrar por
-                                            pieza.
-                                        </p>
+                                        {item?.requires_dimensions && (
+                                            <p className="-mt-2 text-xs text-muted-foreground sm:col-span-2 xl:col-span-4">
+                                                Este producto se cotiza por
+                                                medidas: ancho × alto (m²) ×
+                                                cantidad × precio.
+                                            </p>
+                                        )}
 
                                         <Field
                                             className="sm:col-span-2"
@@ -643,7 +712,6 @@ export default function NewOrderForm() {
                     <CardContent>
                         <DeliveryFields
                             control={control}
-                            register={register}
                             errors={errors.delivery}
                         />
                     </CardContent>
@@ -664,17 +732,18 @@ export default function NewOrderForm() {
                             return (
                                 <li
                                     key={fields[i]?.id ?? i}
-                                    className="flex justify-between gap-2"
+                                    className="flex min-w-0 items-start justify-between gap-2"
                                 >
-                                    <span className="truncate text-muted-foreground">
+                                    <span className="min-w-0 flex-1 break-words text-muted-foreground">
                                         {qty.format(
                                             Number(item?.quantity) || 0
                                         )}{' '}
                                         × {p?.name ?? 'Sin producto'}
-                                        {hasDimensions(item) &&
+                                        {chargedByArea(item) &&
                                             ` (${qty.format(item.width)}×${qty.format(item.height)} cm)`}
                                     </span>
-                                    <span className="tabular-nums">
+
+                                    <span className="shrink-0 whitespace-nowrap tabular-nums">
                                         {money.format(itemSubtotal(item))}
                                     </span>
                                 </li>

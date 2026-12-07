@@ -1,10 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import LinkButton from '@/components/LinkButton';
-import { ChevronLeft, ChevronRight, FileText, Plus, X } from 'lucide-react';
+import {
+    ChevronLeft,
+    ChevronRight,
+    Eye,
+    FileText,
+    Plus,
+    Trash2,
+    X,
+} from 'lucide-react';
 import { useOrderStatuses, useOrdersPage } from '@/api/orders';
 import ListState from '@/components/ListState';
 import PageHeader from '@/components/PageHeader';
+import RowActions from '@/components/RowActions';
 import SearchInput from '@/components/SearchInput';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -25,7 +34,9 @@ import {
     TableRow,
 } from '@/components/ui/table';
 import { customerName, formatDate, money } from '@/lib/format';
-import { orderBalance } from './balance';
+import { canDeleteOrder, HAS_PAYMENTS_MESSAGE, orderBalance } from './balance';
+import DeleteOrderDialog from './DeleteOrderDialog';
+import { toast } from 'sonner';
 
 const PAYMENT_FILTERS = [
     { value: 'all', label: 'Todos los pagos' },
@@ -76,6 +87,13 @@ export default function OrdersHistory() {
     const navigate = useNavigate();
     const { filters, page, update, active, clear } = useFilters();
     const statuses = useOrderStatuses();
+    const [toDelete, setToDelete] = useState(null);
+
+    // Con pagos no se puede eliminar: se explica en vez de abrir la confirmación
+    const askDelete = (order) =>
+        canDeleteOrder(order)
+            ? setToDelete(order)
+            : toast.error(HAS_PAYMENTS_MESSAGE);
 
     // La búsqueda se manda 300 ms después de dejar de escribir
     const [search, setSearch] = useState(filters.search);
@@ -207,6 +225,9 @@ export default function OrdersHistory() {
                                 <TableHead className="text-right">
                                     Saldo
                                 </TableHead>
+                                <TableHead className="w-10">
+                                    <span className="sr-only">Acciones</span>
+                                </TableHead>
                             </TableRow>
                         </TableHeader>
                         <TableBody>
@@ -266,6 +287,30 @@ export default function OrdersHistory() {
                                                 </span>
                                             )}
                                         </TableCell>
+                                        {/* El menú no debe abrir el detalle (clic en la fila) */}
+                                        <TableCell
+                                            onClick={(e) => e.stopPropagation()}
+                                        >
+                                            <RowActions
+                                                label={`la orden #${order.id}`}
+                                                actions={[
+                                                    {
+                                                        label: 'Ver detalle',
+                                                        icon: Eye,
+                                                        onClick: () =>
+                                                            navigate(href),
+                                                    },
+                                                    {
+                                                        label: 'Eliminar',
+                                                        icon: Trash2,
+                                                        destructive: true,
+                                                        separatorBefore: true,
+                                                        onClick: () =>
+                                                            askDelete(order),
+                                                    },
+                                                ]}
+                                            />
+                                        </TableCell>
                                     </TableRow>
                                 );
                             })}
@@ -305,6 +350,13 @@ export default function OrdersHistory() {
                     </nav>
                 )}
             </ListState>
+
+            {toDelete && (
+                <DeleteOrderDialog
+                    order={toDelete}
+                    onClose={() => setToDelete(null)}
+                />
+            )}
         </div>
     );
 }

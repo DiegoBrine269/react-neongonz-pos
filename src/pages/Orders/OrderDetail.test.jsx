@@ -1077,3 +1077,81 @@ describe('OrderDetail › estado al liquidar', () => {
         });
     });
 });
+
+describe('OrderDetail › eliminar orden', () => {
+    beforeEach(() => {
+        Object.values(api).forEach((fn) => fn.mockReset());
+    });
+
+    it('sin pagos: confirma, elimina y regresa al historial', async () => {
+        api.delete.mockResolvedValue({ status: 204 });
+        const user = setup(detail({ paid: '0.00' }));
+        await screen.findByText('Letrero neón');
+
+        await user.click(screen.getByRole('button', { name: 'Eliminar' }));
+        const dialog = await screen.findByRole('alertdialog');
+        expect(dialog).toHaveTextContent('¿Eliminar la orden #12?');
+        await user.click(
+            within(dialog).getByRole('button', { name: 'Eliminar' })
+        );
+
+        await waitFor(() =>
+            expect(api.delete).toHaveBeenCalledWith('/orders/12')
+        );
+        expect(
+            await screen.findByText('Orden #12 eliminada.')
+        ).toBeInTheDocument();
+        await waitFor(() =>
+            expect(screen.getByTestId('location')).toHaveTextContent(
+                /^\/sales\/history$/
+            )
+        );
+        // No vuelve a pedir la orden eliminada
+        expect(
+            api.get.mock.calls.filter(([url]) => url === '/orders/12')
+        ).toHaveLength(1);
+    });
+
+    it('con pagos no ofrece eliminar: lo explica', async () => {
+        const user = setup(); // detail() tiene $400 pagados
+        await screen.findByText('Letrero neón');
+
+        await user.click(screen.getByRole('button', { name: 'Eliminar' }));
+
+        expect(
+            (
+                await screen.findAllByText(
+                    'Esta orden tiene pagos y no se puede eliminar. Elimina sus pagos primero o cámbiala a “Cancelada”.'
+                )
+            ).length
+        ).toBeGreaterThan(0);
+        expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+        expect(api.delete).not.toHaveBeenCalled();
+    });
+
+    it('si el servidor lo rechaza, muestra su mensaje y se queda', async () => {
+        api.delete.mockRejectedValue(
+            httpError(409, {
+                message: 'Esta orden tiene pagos y no se puede eliminar.',
+            })
+        );
+        const user = setup(detail({ paid: '0.00' }));
+        await screen.findByText('Letrero neón');
+
+        await user.click(screen.getByRole('button', { name: 'Eliminar' }));
+        await user.click(
+            within(await screen.findByRole('alertdialog')).getByRole('button', {
+                name: 'Eliminar',
+            })
+        );
+
+        expect(
+            await screen.findByText(
+                'Esta orden tiene pagos y no se puede eliminar.'
+            )
+        ).toBeInTheDocument();
+        expect(screen.getByTestId('location')).toHaveTextContent(
+            '/sales/history/12'
+        );
+    });
+});

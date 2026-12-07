@@ -38,6 +38,15 @@ export const customerName = (c) => (c ? `${c.first_name} ${c.last_name}` : '');
 
 const digits = (s) => String(s ?? '').replace(/\D/g, '');
 
+/** Dígitos que se guardan del teléfono (Customer::PHONE_DIGITS). */
+export const PHONE_DIGITS = 10;
+
+/**
+ * Teléfono como lo guarda el backend (Customer::normalizePhone): solo dígitos
+ * y los últimos 10, sin lada internacional. "+52 55 1234-5678" → "5512345678".
+ */
+export const normalizePhone = (phone) => digits(phone).slice(-PHONE_DIGITS);
+
 /**
  * Busca un cliente por nombre, correo o teléfono.
  * - Si la búsqueda parece teléfono (solo dígitos, espacios, `-`, `.`, `(`,

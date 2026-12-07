@@ -78,6 +78,45 @@ describe('CustomerForm', () => {
             );
         });
 
+        it.each([
+            ['55 1234 5678'],
+            ['(55) 1234-5678'],
+            ['+52 55 1234 5678'],
+            ['+52 1 55 1234 5678'],
+        ])(
+            'manda el teléfono sin espacios ni lada: "%s" → 5512345678',
+            async (phone) => {
+                api.post.mockResolvedValue({
+                    data: { id: 9, first_name: 'Eva', last_name: 'Ruiz' },
+                });
+                const user = renderNew();
+                await fill(user, { phone });
+                await user.click(
+                    screen.getByRole('button', { name: 'Registrar cliente' })
+                );
+                await waitFor(() =>
+                    expect(api.post.mock.calls[0][1]).toMatchObject({
+                        phone: '5512345678',
+                    })
+                );
+            }
+        );
+
+        it('rechaza un teléfono con menos de 10 dígitos', async () => {
+            const user = renderNew();
+            await fill(user, { phone: '55 1234 567' });
+            await user.click(
+                screen.getByRole('button', { name: 'Registrar cliente' })
+            );
+
+            expect(
+                await screen.findByText(
+                    'El teléfono debe tener al menos 10 dígitos.'
+                )
+            ).toBeInTheDocument();
+            expect(api.post).not.toHaveBeenCalled();
+        });
+
         it('sin correo lo manda como null', async () => {
             api.post.mockResolvedValue({
                 data: { id: 9, first_name: 'Eva', last_name: 'Ruiz' },

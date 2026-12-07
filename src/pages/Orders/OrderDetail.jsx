@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import LinkButton from '@/components/LinkButton';
 import {
     FileDown,
@@ -62,8 +62,14 @@ import { errorMessage } from '@/lib/errors';
 import { customerName, formatDate, formatDateTime, money } from '@/lib/format';
 import { hasDimensions, ORDER_STATUS } from '@/pages/Sales/orderSchema';
 import AddItemDialog from './AddItemDialog';
-import { orderBalance, toCents } from './balance';
+import {
+    canDeleteOrder,
+    HAS_PAYMENTS_MESSAGE,
+    orderBalance,
+    toCents,
+} from './balance';
 import { itemsWithout } from './orderItems';
+import DeleteOrderDialog from './DeleteOrderDialog';
 import DeliveryDialog from './DeliveryDialog';
 import PaymentDialog from './PaymentDialog';
 import SettleStatusDialog from './SettleStatusDialog';
@@ -74,6 +80,14 @@ export default function OrderDetail() {
     const { id } = useParams();
     const order = ordersApi.useOne(id);
     const download = useDownloadInvoice();
+    const navigate = useNavigate();
+    const [deleting, setDeleting] = useState(false);
+
+    // Con pagos no se puede eliminar: se explica en vez de abrir la confirmación
+    const askDelete = () =>
+        canDeleteOrder(order.data)
+            ? setDeleting(true)
+            : toast.error(HAS_PAYMENTS_MESSAGE);
 
     return (
         <div className="mx-auto max-w-6xl">
@@ -85,26 +99,45 @@ export default function OrderDetail() {
                 backTo="/sales/history"
                 actions={
                     order.data && (
-                        <Button
-                            variant="outline"
-                            onClick={() =>
-                                download.mutate(order.data.id, {
-                                    onError: () =>
-                                        toast.error(
-                                            'No se pudo descargar el PDF.'
-                                        ),
-                                })
-                            }
-                            disabled={download.isPending}
-                        >
-                            <FileDown />
-                            {download.isPending
-                                ? 'Descargando…'
-                                : 'Descargar PDF'}
-                        </Button>
+                        <>
+                            <Button
+                                variant="outline"
+                                className="text-destructive hover:text-destructive"
+                                onClick={askDelete}
+                            >
+                                <Trash2 />
+                                Eliminar
+                            </Button>
+                            <Button
+                                variant="outline"
+                                onClick={() =>
+                                    download.mutate(order.data.id, {
+                                        onError: () =>
+                                            toast.error(
+                                                'No se pudo descargar el PDF.'
+                                            ),
+                                    })
+                                }
+                                disabled={download.isPending}
+                            >
+                                <FileDown />
+                                {download.isPending
+                                    ? 'Descargando…'
+                                    : 'Descargar PDF'}
+                            </Button>
+                        </>
                     )
                 }
             />
+            {deleting && (
+                <DeleteOrderDialog
+                    order={order.data}
+                    onClose={() => setDeleting(false)}
+                    onDeleted={() =>
+                        navigate('/sales/history', { replace: true })
+                    }
+                />
+            )}
             <ListState
                 query={order}
                 isEmpty={false}

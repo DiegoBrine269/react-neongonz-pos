@@ -76,6 +76,8 @@ Rutas: `/`, `/sales` (nueva orden), `/sales/history`, `/sales/history/:id`, `/pr
   combobox de Nueva orden, con la prop `filter` de Base UI). Cada palabra debe estar en nombre, correo
   o teléfono; si la búsqueda parece teléfono, compara solo dígitos ("55 1234-56" ↔ "5512345678").
   El historial busca en el servidor con la misma regla (`Customer::scopeMatching`).
+- **Teléfono de clientes:** `CustomerForm` lo manda como lo guarda el backend con `normalizePhone`
+  (`@/lib/format`): solo dígitos, los últimos 10 (descarta `+52`); menos de 10 no se envía.
 - **Dinero:** `money`/`formatMoney` de `@/lib/format` (es-MX, MXN). Los montos llegan como string
   (`"1500.00"`). Los saldos se comparan en centavos (`toCents` en `pages/Orders/balance.js`).
 - **Productos por medidas:** los de unidad m² (`SQUARE_METER_SYMBOL` en `api/products.js`). No se
@@ -99,6 +101,11 @@ Rutas: `/`, `/sales` (nueva orden), `/sales/history`, `/sales/history/:id`, `/pr
   (`orderItems.js`: las guardadas se reenvían tal cual con su `id`; la que falta se elimina). El
   servidor recalcula total y cuota y regenera el PDF. Errores 422 `items.N.*` de la partida nueva van
   a su campo; los demás (p. ej. `total` menor que lo pagado) a un toast.
+- **Eliminar órdenes:** botón "Eliminar" en el detalle y opción en el menú "⋯" de cada fila del
+  historial; ambos usan `DeleteOrderDialog` (confirmación) y `useDeleteOrder` (recarga las órdenes
+  menos el detalle eliminado, para no pedirlo y recibir 404). Con pagos no se abre la confirmación:
+  `canDeleteOrder` (en `balance.js`) y un toast con `HAS_PAYMENTS_MESSAGE`, igual que el 409 del backend.
+  Tras eliminar desde el detalle se regresa a `/sales/history`.
 - **Estado al liquidar:** si un pago (nuevo o editado) deja el saldo en 0 y había saldo,
   `PaymentDialog` llama a `onSettled` y `SettleStatusDialog` ("Orden liquidada") pregunta el estado:
   2 a 5 (`allowedStatusIds(true)`), preseleccionando el actual si está ahí o "Por confirmar diseño".

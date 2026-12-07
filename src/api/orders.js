@@ -97,3 +97,21 @@ export async function downloadInvoice(id) {
 export function useDownloadInvoice() {
     return useMutation({ mutationFn: downloadInvoice });
 }
+
+/**
+ * Elimina una orden (el backend responde 409 si tiene pagos). Recarga todo lo
+ * de órdenes menos el detalle de la eliminada: volver a pedirlo daría 404
+ * mientras se sale de esa página (su caché se descarta al dejar de usarse).
+ */
+export function useDeleteOrder() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: (id) => api.delete(`/orders/${id}`),
+        onSuccess: (_, id) =>
+            queryClient.invalidateQueries({
+                queryKey: ['orders'],
+                predicate: ({ queryKey: [, kind, key] }) =>
+                    !(kind === 'detail' && key === String(id)),
+            }),
+    });
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matchesCustomer } from './format';
+import { matchesCustomer, normalizePhone } from './format';
 
 const ana = {
     first_name: 'Ana',
@@ -39,4 +39,18 @@ describe('matchesCustomer', () => {
         expect(matchesCustomer('perez', c)).toBe(true);
         expect(matchesCustomer('5512', c)).toBe(false);
     });
+});
+
+describe('normalizePhone', () => {
+    it.each([
+        ['5512345678', '5512345678'],
+        ['55 1234-5678', '5512345678'],
+        ['+52 55 1234 5678', '5512345678'],
+        ['525512345678', '5512345678'],
+        ['123', '123'],
+        ['', ''],
+        [null, ''],
+    ])('"%s" → "%s"', (input, expected) =>
+        expect(normalizePhone(input)).toBe(expected)
+    );
 });

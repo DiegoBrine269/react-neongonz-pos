@@ -2,10 +2,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { fakeGet, httpError, pickDate, renderRoute } from '@/test/utils';
-import { listRows, page, statuses } from './fixtures';
+import { listRow, listRows, page, statuses } from './fixtures';
 import OrdersHistory from './OrdersHistory';
 
-const api = vi.hoisted(() => ({ get: vi.fn() }));
+const api = vi.hoisted(() => ({ get: vi.fn(), delete: vi.fn() }));
 vi.mock('@/lib/api', () => ({ api }));
 
 const ordersCalls = () =>
@@ -147,5 +147,83 @@ describe('OrdersHistory', () => {
         fail = false;
         await user.click(screen.getByRole('button', { name: /Reintentar/ }));
         expect(await screen.findByText('#12')).toBeInTheDocument();
+    });
+});
+
+describe('OrdersHistory › eliminar', () => {
+    beforeEach(() => {
+        api.get.mockReset();
+        api.delete.mockReset();
+    });
+
+    const unpaid = listRow({ id: 13, paid: '0.00' });
+
+    async function openDelete(user, id) {
+        await user.click(
+            await screen.findByRole('button', {
+                name: `Acciones de la orden #${id}`,
+            })
+        );
+        await user.click(
+            await screen.findByRole('menuitem', { name: 'Eliminar' })
+        );
+    }
+
+    it('elimina una orden sin pagos tras confirmar, sin abrir el detalle', async () => {
+        api.delete.mockResolvedValue({ status: 204 });
+        const user = setup({ orders: () => page([unpaid, ...listRows]) });
+
+        await openDelete(user, 13);
+        const dialog = await screen.findByRole('alertdialog');
+        expect(dialog).toHaveTextContent('¿Eliminar la orden #13?');
+        await user.click(
+            within(dialog).getByRole('button', { name: 'Eliminar' })
+        );
+
+        await waitFor(() =>
+            expect(api.delete).toHaveBeenCalledWith('/orders/13')
+        );
+        expect(
+            await screen.findByText('Orden #13 eliminada.')
+        ).toBeInTheDocument();
+        // Sigue en el historial y lo recarga
+        expect(screen.getByTestId('location')).toHaveTextContent(
+            /^\/sales\/history$/
+        );
+        await waitFor(() =>
+            expect(
+                api.get.mock.calls.filter(([url]) => url === '/orders').length
+            ).toBeGreaterThan(1)
+        );
+    });
+
+    it('una orden con pagos no se puede eliminar: lo explica sin confirmar', async () => {
+        const user = setup();
+
+        await openDelete(user, 12); // tiene $400 pagados
+
+        expect(
+            await screen.findByText(
+                'Esta orden tiene pagos y no se puede eliminar. Elimina sus pagos primero o cámbiala a “Cancelada”.'
+            )
+        ).toBeInTheDocument();
+        expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+        expect(api.delete).not.toHaveBeenCalled();
+    });
+
+    it('cancelar no elimina', async () => {
+        const user = setup({ orders: () => page([unpaid]) });
+
+        await openDelete(user, 13);
+        await user.click(
+            within(await screen.findByRole('alertdialog')).getByRole('button', {
+                name: 'Cancelar',
+            })
+        );
+
+        await waitFor(() =>
+            expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+        );
+        expect(api.delete).not.toHaveBeenCalled();
     });
 });

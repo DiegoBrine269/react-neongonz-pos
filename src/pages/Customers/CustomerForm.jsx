@@ -12,12 +12,14 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardFooter } from '@/components/ui/card';
 import {
     Field,
+    FieldDescription,
     FieldError,
     FieldGroup,
     FieldLabel,
 } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { applyServerErrors, errorMessage } from '@/lib/errors';
+import { normalizePhone, PHONE_DIGITS } from '@/lib/format';
 
 // Campos de la tabla customers
 const schema = z.object({
@@ -31,11 +33,16 @@ const schema = z.object({
         .max(255)
         .refine((v) => !v || z.email().safeParse(v).success, 'Correo inválido')
         .transform((v) => v || null),
+    // Se manda como lo guarda el backend: los últimos 10 dígitos (sin +52)
     phone: z
         .string()
         .trim()
         .min(1, 'Escribe el teléfono')
-        .max(20, 'Máximo 20 caracteres'),
+        .transform(normalizePhone)
+        .refine(
+            (v) => v.length === PHONE_DIGITS,
+            'El teléfono debe tener al menos 10 dígitos.'
+        ),
 });
 
 const empty = { first_name: '', last_name: '', email: '', phone: '' };
@@ -113,6 +120,7 @@ export default function CustomerForm() {
                         <TextField
                             id="phone"
                             label="Teléfono"
+                            description="Se guardan los últimos 10 dígitos, sin espacios ni lada (+52)."
                             type="tel"
                             inputMode="tel"
                             autoComplete="tel"
@@ -170,11 +178,12 @@ export default function CustomerForm() {
     );
 }
 
-function TextField({ id, label, error, ...inputProps }) {
+function TextField({ id, label, error, description, ...inputProps }) {
     return (
         <Field data-invalid={!!error}>
             <FieldLabel htmlFor={id}>{label}</FieldLabel>
             <Input id={id} aria-invalid={!!error} {...inputProps} />
+            {description && <FieldDescription>{description}</FieldDescription>}
             <FieldError errors={[error]} />
         </Field>
     );

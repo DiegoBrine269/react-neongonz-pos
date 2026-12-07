@@ -15,3 +15,10 @@ export function orderBalance(order) {
         progress: total > 0 ? Math.min(paid / total, 1) : 0,
     };
 }
+
+/** Mensaje si la orden ya tiene pagos (igual que el 409 del backend). */
+export const HAS_PAYMENTS_MESSAGE =
+    'Esta orden tiene pagos y no se puede eliminar. Elimina sus pagos primero o cámbiala a “Cancelada”.';
+
+/** true si la orden se puede eliminar (sin pagos registrados). */
+export const canDeleteOrder = (order) => toCents(order?.paid) === 0;

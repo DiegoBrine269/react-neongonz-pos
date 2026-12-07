@@ -4,7 +4,6 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { api } from '@/lib/api';
-import { useAuthStore } from '@/store/auth';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -24,7 +23,6 @@ const schema = z
 
 export default function Register() {
     const [error, setError] = useState('');
-    const setSession = useAuthStore((s) => s.setSession);
     const navigate = useNavigate();
 
     const {
@@ -37,9 +35,13 @@ export default function Register() {
     const onSubmit = async (values) => {
         setError('');
         try {
+            // La cuenta nace sin acceso (users.is_active) y sin token: se
+            // regresa al login con el aviso del servidor
             const { data } = await api.post('/register', values);
-            setSession({ user: data.user, token: data.token });
-            navigate('/', { replace: true });
+            navigate('/login', {
+                replace: true,
+                state: { notice: data.message },
+            });
         } catch (e) {
             // Laravel responde 422 con { errors: { campo: ["mensaje"] } }
             const serverErrors = e.response?.data?.errors;

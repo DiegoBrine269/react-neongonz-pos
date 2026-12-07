@@ -1,6 +1,13 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 
+/**
+ * Símbolo de la unidad que se cotiza por medidas (Unit::SQUARE_METER_SYMBOL):
+ * sus productos piden ancho y alto en la orden y se cobran por m². El backend
+ * lo expone en cada producto como `requires_dimensions`.
+ */
+export const SQUARE_METER_SYMBOL = 'm²';
+
 /** Igual que ProductRequest::PHOTO_MAX_KB y la regla `mimes` del backend. */
 export const PHOTO_MAX_BYTES = 5 * 1024 * 1024;
 export const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];

@@ -41,6 +41,9 @@ function sent() {
     return { url, body: formDataToObject(body) };
 }
 
+const M2_HINT =
+    'Se cotiza por medidas: en las órdenes pide ancho y alto (cm) y cobra por m².';
+
 async function choose(user, label, option) {
     await user.click(screen.getByRole('combobox', { name: label }));
     await user.click(await screen.findByRole('option', { name: option }));
@@ -81,7 +84,6 @@ describe('ProductForm', () => {
                     price: '1200',
                     cost: '700.5',
                     is_active: '1',
-                    requires_dimensions: '0',
                 },
             });
             expect(
@@ -92,26 +94,18 @@ describe('ProductForm', () => {
             );
         });
 
-        it('marca si el producto se cotiza por medidas', async () => {
-            api.post.mockResolvedValue({
-                data: { id: 21, name: 'Letrero' },
-            });
+        it('ya no pregunta si se cotiza por medidas: lo decide la unidad m²', async () => {
             const user = renderNew();
-            const byArea = screen.getByRole('switch', {
-                name: 'Se cotiza por medidas',
-            });
-            expect(byArea).not.toBeChecked();
+            expect(
+                screen.queryByRole('switch', { name: /medidas/ })
+            ).not.toBeInTheDocument();
+            expect(screen.queryByText(M2_HINT)).not.toBeInTheDocument();
 
-            await user.type(screen.getByLabelText('Nombre'), 'Letrero');
-            await choose(user, 'Categoría', 'Neón');
             await choose(user, 'Unidad de medida', 'Metro cuadrado (m²)');
-            await user.click(byArea);
-            await user.click(
-                screen.getByRole('button', { name: 'Agregar producto' })
-            );
+            expect(screen.getByText(M2_HINT)).toBeInTheDocument();
 
-            await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
-            expect(sent().body).toMatchObject({ requires_dimensions: '1' });
+            await choose(user, 'Unidad de medida', 'Pieza (pz)');
+            expect(screen.queryByText(M2_HINT)).not.toBeInTheDocument();
         });
 
         it('calcula el margen mientras se escribe', async () => {
@@ -187,9 +181,8 @@ describe('ProductForm', () => {
                 )
             );
             expect(screen.getByLabelText('Precio de venta')).toHaveValue(150);
-            expect(
-                screen.getByRole('switch', { name: 'Se cotiza por medidas' })
-            ).toBeChecked();
+            // Su unidad es m²
+            expect(screen.getByText(M2_HINT)).toBeInTheDocument();
 
             const price = screen.getByLabelText('Precio de venta');
             await user.clear(price);
@@ -205,10 +198,11 @@ describe('ProductForm', () => {
                     _method: 'PUT',
                     price: '175',
                     cost: '80',
-                    requires_dimensions: '1',
+                    unit_id: '2',
                     sku: 'NEON-1',
                 },
             });
+            expect(sent().body).not.toHaveProperty('requires_dimensions');
             // Sin cambios en la foto no se manda nada de foto
             expect(sent().body).not.toHaveProperty('photo');
             expect(sent().body).not.toHaveProperty('remove_photo');
@@ -241,7 +235,6 @@ describe('ProductForm', () => {
                     price: '',
                     cost: '',
                     is_active: '0',
-                    requires_dimensions: '0',
                     _method: 'PUT',
                 },
             });

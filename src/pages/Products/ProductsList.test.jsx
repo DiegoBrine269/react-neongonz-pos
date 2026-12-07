@@ -42,7 +42,7 @@ describe('ProductsList', () => {
         await screen.findByText('Letrero neón');
 
         const neon = within(row('Letrero neón'));
-        expect(neon.getByText('NEON-1 · Pieza')).toBeInTheDocument();
+        expect(neon.getByText('NEON-1 · Metro cuadrado')).toBeInTheDocument();
         expect(neon.getByText('Neón')).toBeInTheDocument();
         expect(neon.getByText('$150.00')).toBeInTheDocument();
         expect(neon.getByText('$80.00')).toBeInTheDocument();

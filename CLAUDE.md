@@ -56,8 +56,11 @@ Rutas: `/`, `/sales` (nueva orden), `/sales/history`, `/sales/history/:id`, `/pr
 
 ## Convenciones
 
-- **Peticiones:** siempre con `api` de `@/lib/api` (agrega `Bearer` del store; un 401 cierra la
-  sesión). Datos del servidor con React Query; las llaves empiezan con el nombre del recurso
+- **Peticiones:** siempre con `api` de `@/lib/api` (agrega `Bearer` del store; un 401, o un 403 con
+  `code: "inactive_user"` porque la cuenta no está autorizada en la BD, cierra la sesión).
+- **Cuentas autorizadas:** el backend solo deja entrar a usuarios con `users.is_active` (se activa a
+  mano en la BD). `Register` ya no inicia sesión: regresa a `/login` con `state.notice` (el mensaje del
+  servidor) y `Login` lo muestra. Datos del servidor con React Query; las llaves empiezan con el nombre del recurso
   (`['orders', ...]`) para invalidar todo de un golpe.
 - **Formularios:** react-hook-form + `zodResolver`. Componentes controlados (Select, Combobox,
   Switch, DatePicker) van con `<Controller>`. Errores 422 de Laravel con
@@ -75,8 +78,9 @@ Rutas: `/`, `/sales` (nueva orden), `/sales/history`, `/sales/history/:id`, `/pr
   El historial busca en el servidor con la misma regla (`Customer::scopeMatching`).
 - **Dinero:** `money`/`formatMoney` de `@/lib/format` (es-MX, MXN). Los montos llegan como string
   (`"1500.00"`). Los saldos se comparan en centavos (`toCents` en `pages/Orders/balance.js`).
-- **Productos por medidas:** `requires_dimensions` del producto ("Se cotiza por medidas" en
-  `ProductForm`; marca "Por medidas" en `ProductsList`). Al elegir el producto en `NewOrderForm` se copia a la partida
+- **Productos por medidas:** los de unidad m² (`SQUARE_METER_SYMBOL` en `api/products.js`). No se
+  captura: el backend manda `requires_dimensions` calculado de la unidad; `ProductForm` solo muestra
+  un aviso al elegir m² y `ProductsList` los marca "Por medidas". Al elegir el producto en `NewOrderForm` se copia a la partida
   (`items.N.requires_dimensions`): si es true se muestran y exigen ancho y alto (cm) y el precio es
   por m²; si no, se ocultan, no se envían y se cobra cantidad × precio. `chargedByArea(item)` decide
   el cálculo; `hasDimensions(item)` sirve para partidas guardadas (las que no van por medidas tienen 0).

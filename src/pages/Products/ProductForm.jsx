@@ -6,7 +6,7 @@ import { PackageX } from 'lucide-react';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import { useState } from 'react';
-import { useSaveProduct } from '@/api/products';
+import { SQUARE_METER_SYMBOL, useSaveProduct } from '@/api/products';
 import { categoriesApi, productsApi, unitsApi } from '@/api/resource';
 import PhotoField from './PhotoField';
 import ListState from '@/components/ListState';
@@ -64,7 +64,6 @@ const schema = z.object({
     price: optionalMoney,
     cost: optionalMoney,
     is_active: z.boolean(),
-    requires_dimensions: z.boolean(),
 });
 
 const empty = {
@@ -76,7 +75,6 @@ const empty = {
     price: '',
     cost: '',
     is_active: true,
-    requires_dimensions: false,
 };
 
 const toFormValues = (p) => ({
@@ -88,7 +86,6 @@ const toFormValues = (p) => ({
     price: p.price == null ? '' : Number(p.price),
     cost: p.cost == null ? '' : Number(p.cost),
     is_active: p.is_active,
-    requires_dimensions: !!p.requires_dimensions,
 });
 
 /** Crea (/products/new) o edita (/products/:id/edit) un producto. */
@@ -116,9 +113,9 @@ export default function ProductForm() {
         values: product.data ? toFormValues(product.data) : undefined,
     });
 
-    const [price, cost, categoryId] = useWatch({
+    const [price, cost, categoryId, unitId] = useWatch({
         control,
-        name: ['price', 'cost', 'product_category_id'],
+        name: ['price', 'cost', 'product_category_id', 'unit_id'],
     });
     const m = margin(price === '' ? null : price, cost === '' ? null : cost);
 
@@ -129,6 +126,10 @@ export default function ProductForm() {
             value: c.id,
             label: c.is_active ? c.name : `${c.name} (inactiva)`,
         }));
+    // Con unidad m² el producto se cotiza por medidas (lo decide el backend)
+    const byArea =
+        units.data?.find((u) => u.id === unitId)?.symbol ===
+        SQUARE_METER_SYMBOL;
     const unitItems = (units.data ?? []).map((u) => ({
         value: u.id,
         label: `${u.name} (${u.symbol})`,
@@ -196,12 +197,21 @@ export default function ProductForm() {
                             loading={units.isLoading}
                             error={errors.unit_id}
                             hint={
-                                <Link
-                                    to="/products/units"
-                                    className="text-primary hover:underline"
-                                >
-                                    Administrar unidades
-                                </Link>
+                                <>
+                                    {byArea && (
+                                        <span className="block">
+                                            Se cotiza por medidas: en las
+                                            órdenes pide ancho y alto (cm) y
+                                            cobra por m².
+                                        </span>
+                                    )}
+                                    <Link
+                                        to="/products/units"
+                                        className="text-primary hover:underline"
+                                    >
+                                        Administrar unidades
+                                    </Link>
+                                </>
                             }
                         />
 
@@ -264,33 +274,6 @@ export default function ProductForm() {
                                     </FieldContent>
                                     <Switch
                                         id="is_active"
-                                        checked={field.value}
-                                        onCheckedChange={field.onChange}
-                                    />
-                                </Field>
-                            )}
-                        />
-
-                        <Controller
-                            control={control}
-                            name="requires_dimensions"
-                            render={({ field }) => (
-                                <Field
-                                    orientation="horizontal"
-                                    className="rounded-xl border p-3 sm:col-span-2"
-                                >
-                                    <FieldContent>
-                                        <FieldLabel htmlFor="requires_dimensions">
-                                            Se cotiza por medidas
-                                        </FieldLabel>
-                                        <FieldDescription>
-                                            En las órdenes pide ancho y alto
-                                            (cm) y cobra por m². Si no, se cobra
-                                            cantidad × precio.
-                                        </FieldDescription>
-                                    </FieldContent>
-                                    <Switch
-                                        id="requires_dimensions"
                                         checked={field.value}
                                         onCheckedChange={field.onChange}
                                     />

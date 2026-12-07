@@ -39,11 +39,12 @@ export const products = [
         price: '150.00',
         cost: '80.00',
         product_category_id: 3,
-        unit_id: 1,
+        unit_id: 2,
         is_active: true,
+        // Lo calcula el backend: su unidad es m²
         requires_dimensions: true,
         category: categories[0],
-        unit: units[0],
+        unit: units[1],
     },
     {
         id: 11,

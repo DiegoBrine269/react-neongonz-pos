@@ -20,6 +20,8 @@ export default function Login() {
     const navigate = useNavigate();
     const location = useLocation();
     const from = location.state?.from?.pathname || '/';
+    // Aviso al volver del registro ("Cuenta creada. Podrás entrar cuando…")
+    const notice = location.state?.notice;
 
     const {
         register,
@@ -72,6 +74,9 @@ export default function Login() {
                     )}
                 </div>
 
+                {notice && !error && (
+                    <p className="text-sm text-muted-foreground">{notice}</p>
+                )}
                 {error && <p className="text-sm text-destructive">{error}</p>}
 
                 <Button

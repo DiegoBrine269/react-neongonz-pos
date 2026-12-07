@@ -13,11 +13,16 @@ api.interceptors.request.use((config) => {
     return config;
 });
 
-// Si el servidor responde 401, la sesión ya no es válida
+// La sesión ya no es válida si el servidor responde 401, o 403 porque la cuenta
+// no está autorizada (users.is_active; middleware `active` del backend)
 api.interceptors.response.use(
     (res) => res,
     (error) => {
-        if (error.response?.status === 401) {
+        const { status, data } = error.response ?? {};
+        if (
+            status === 401 ||
+            (status === 403 && data?.code === 'inactive_user')
+        ) {
             useAuthStore.getState().clearSession();
         }
         return Promise.reject(error);

@@ -13,11 +13,11 @@ const ordersCalls = () =>
         .filter(([url]) => url === '/orders')
         .map(([, c]) => c.params);
 
-function setup({ orders = () => page(listRows), url = '/sales/history' } = {}) {
+function setup({ orders = () => page(listRows), url = '/orders' } = {}) {
     api.get.mockImplementation(
         fakeGet({ '/orders': orders, '/order-statuses': statuses })
     );
-    renderRoute(<OrdersHistory />, { path: '/sales/history', url });
+    renderRoute(<OrdersHistory />, { path: '/orders', url });
     return userEvent.setup();
 }
 
@@ -48,7 +48,7 @@ describe('OrdersHistory', () => {
         const user = setup();
         await user.click(await screen.findByText('Ana López'));
         expect(screen.getByTestId('location')).toHaveTextContent(
-            '/sales/history/12'
+            '/orders/12'
         );
     });
 
@@ -64,13 +64,13 @@ describe('OrdersHistory', () => {
         // Una sola petición con el texto completo, no una por letra
         expect(ordersCalls().filter((p) => p.search)).toHaveLength(1);
         expect(screen.getByTestId('location')).toHaveTextContent(
-            '/sales/history?search=ana'
+            '/orders?search=ana'
         );
     });
 
     it('lee los filtros de la URL y permite limpiarlos', async () => {
         const user = setup({
-            url: '/sales/history?payment_status=pending&from=2026-12-01&page=2',
+            url: '/orders?payment_status=pending&from=2026-12-01&page=2',
         });
 
         await waitFor(() =>
@@ -87,12 +87,12 @@ describe('OrdersHistory', () => {
         );
         await waitFor(() => expect(ordersCalls().at(-1)).toEqual({ page: 1 }));
         expect(screen.getByTestId('location')).toHaveTextContent(
-            /^\/sales\/history$/
+            /^\/orders$/
         );
     });
 
     it('cambiar un filtro de fecha regresa a la página 1', async () => {
-        const user = setup({ url: '/sales/history?page=3' });
+        const user = setup({ url: '/orders?page=3' });
         const to = await screen.findByLabelText('Hasta');
 
         await pickDate(user, to, '2026-12-31');
@@ -127,7 +127,7 @@ describe('OrdersHistory', () => {
     });
 
     it('muestra "Sin resultados" cuando hay filtros', async () => {
-        setup({ orders: () => page([]), url: '/sales/history?search=zzz' });
+        setup({ orders: () => page([]), url: '/orders?search=zzz' });
         expect(await screen.findByText('Sin resultados')).toBeInTheDocument();
     });
 
@@ -188,7 +188,7 @@ describe('OrdersHistory › eliminar', () => {
         ).toBeInTheDocument();
         // Sigue en el historial y lo recarga
         expect(screen.getByTestId('location')).toHaveTextContent(
-            /^\/sales\/history$/
+            /^\/orders$/
         );
         await waitFor(() =>
             expect(

@@ -31,7 +31,7 @@ vi.mock('@/lib/api', () => ({ api }));
 
 function setup(
     order = detail(),
-    { url = '/sales/history/12', routes = {} } = {}
+    { url = '/orders/12', routes = {} } = {}
 ) {
     api.get.mockImplementation(
         fakeGet({
@@ -48,7 +48,7 @@ function setup(
             ...routes,
         })
     );
-    renderRoute(<OrderDetail />, { path: '/sales/history/:id', url });
+    renderRoute(<OrderDetail />, { path: '/orders/:id', url });
     return userEvent.setup();
 }
 
@@ -153,13 +153,13 @@ describe('OrderDetail', () => {
     });
 
     it('muestra "no encontrada" con 404', async () => {
-        setup(null, { url: '/sales/history/999' });
+        setup(null, { url: '/orders/999' });
         expect(
             await screen.findByText('Cotización no encontrada')
         ).toBeInTheDocument();
         expect(
             screen.getByRole('link', { name: 'Ver historial' })
-        ).toHaveAttribute('href', '/sales/history');
+        ).toHaveAttribute('href', '/orders');
     });
 
     it('marca la cotización como pagada y desactiva "Registrar pago"', async () => {
@@ -1340,7 +1340,7 @@ describe('OrderDetail › eliminar orden', () => {
         ).toBeInTheDocument();
         await waitFor(() =>
             expect(screen.getByTestId('location')).toHaveTextContent(
-                /^\/sales\/history$/
+                /^\/orders$/
             )
         );
         // No vuelve a pedir la orden eliminada
@@ -1368,7 +1368,7 @@ describe('OrderDetail › eliminar orden', () => {
         );
         await waitFor(() =>
             expect(screen.getByTestId('location')).toHaveTextContent(
-                /^\/sales\/history$/
+                /^\/orders$/
             )
         );
     });
@@ -1406,7 +1406,7 @@ describe('OrderDetail › eliminar orden', () => {
             )
         ).toBeInTheDocument();
         expect(screen.getByTestId('location')).toHaveTextContent(
-            '/sales/history/12'
+            '/orders/12'
         );
     });
 });

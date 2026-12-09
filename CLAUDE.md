@@ -25,7 +25,7 @@ npx eslint src/archivo.jsx   # lint de lo que tocaste
 ```
 
 `eslint src` ya tiene errores preexistentes en `src/components/ui/*`, `hooks/use-mobile.js`,
-`pages/Home.jsx` y `pages/NotFound.jsx`; no los arregles salvo que se pida. Prettier: 4 espacios,
+y `pages/NotFound.jsx`; no los arregles salvo que se pida. Prettier: 4 espacios,
 comillas simples, `;`, `trailingComma: es5`.
 
 ## Estructura
@@ -47,11 +47,17 @@ src/
     Orders/             Historial, detalle, PaymentDialog, DeliveryDialog, ItemDialog,
                         SettleStatusDialog, balance.js, orderItems.js
     Customers/, Products/ (productos, categorías, unidades, foto)
+    Dashboard/          Inicio (`/`): indicadores, gráficas (charts.jsx, HTML sin librería) y listas
   store/auth.js         zustand persistido en localStorage ('auth'): user, token
   test/                 setup.js y utils.jsx (helpers de prueba)
 ```
 
-Rutas: `/`, `/sales` (nueva orden), `/sales/history`, `/sales/history/:id`, `/products`
+Sidebar (`components/layout/AppSidebar.jsx`, arreglo `sections`): clic en una sección con subdivisiones abre
+su índice (`index` o `base`) y la despliega; la flecha solo pliega/despliega. Al entrar a una sección
+por cualquier ruta se despliega sola.
+
+Rutas: `/`, `/orders` (historial, índice de "Punto de venta"), `/orders/new` (nueva orden), `/orders/:id`
+(detalle; las viejas `/sales/*` redirigen ahí), `/products`
 (`new`, `:id/edit`, `categories`, `units`), `/customers` (`new`, `:id/edit`), `/login`, `/register`.
 
 ## Convenciones
@@ -111,13 +117,18 @@ Rutas: `/`, `/sales` (nueva orden), `/sales/history`, `/sales/history/:id`, `/pr
   historial; ambos usan `DeleteOrderDialog` (confirmación) y `useDeleteOrder` (recarga las órdenes
   menos el detalle eliminado, para no pedirlo y recibir 404). También se pueden eliminar con pagos:
   el backend los borra con la orden y la confirmación avisa cuánto se había pagado.
-  Tras eliminar desde el detalle se regresa a `/sales/history`.
+  Tras eliminar desde el detalle se regresa a `/orders`.
 - **Estado al liquidar:** si un pago (nuevo o editado) deja el saldo en 0 y había saldo,
   `PaymentDialog` llama a `onSettled` y `SettleStatusDialog` ("Orden liquidada") pregunta el estado:
   2 a 5 (`allowedStatusIds(true)`), preseleccionando el actual si está ahí o "Por confirmar diseño".
   Guarda con `PATCH /orders/{id}`; "Cancelar" lo deja como está. El modal es solo del frontend, pero
   el servidor rechaza (422) poner en 1 "Pendiente de pago" una orden pagada; por eso el selector de
   estado del detalle deshabilita esa opción cuando `orderBalance(order).isPaid`.
+- **Inicio (dashboard):** `useDashboard` (`api/dashboard.js`) pide `GET /dashboard?date=` con
+  `todayYmd()` (el servidor está en UTC) y recarga cada minuto. Gráficas en `pages/Dashboard/charts.jsx`
+  (`DailyChart` columnas por día con tooltip y vista de tabla; `BarList` barras horizontales). Color de
+  la serie: `bg-viz-1` (`--viz-1` en `index.css`, con su paso para modo oscuro, validado con la guía
+  de dataviz); los textos van en colores de texto, nunca en el de la serie.
 - **Archivos:** las órdenes con archivos de arte se mandan como multipart (`toFormData`). Para editar
   con archivos se usa `POST` + `_method=PUT`, porque PHP no lee archivos en PUT (ver la foto en
   `api/products.js`). El PDF se descarga con `downloadInvoice(id)`, que toma

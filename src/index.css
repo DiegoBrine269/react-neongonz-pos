@@ -8,6 +8,8 @@
     /* CAMBIA ESTOS con los colores de neongonz.com */
     --brand: oklch(62.793% 0.25768 29.223); /* color principal (placeholder) */
     --brand-foreground: oklch(0.99 0 0);
+    /* Gráficas (paleta validada de una serie; en oscuro, su paso para fondo oscuro) */
+    --viz-1: #257de0;
     --accent-neon: oklch(
         92.883% 0.22924 123.805
     ); /* acento secundario (placeholder) */
@@ -43,6 +45,7 @@
 }
 
 .dark {
+    --viz-1: #338ced;
     --background: oklch(0.14 0 0);
     --foreground: oklch(0.97 0 0);
     --card: oklch(0.18 0 0);
@@ -81,6 +84,7 @@
     --color-secondary-foreground: var(--secondary-foreground);
     --color-destructive: var(--destructive);
     --color-brand: var(--brand);
+    --color-viz-1: var(--viz-1);
     --color-brand-foreground: var(--brand-foreground);
     --color-accent-neon: var(--accent-neon);
     --color-popover: var(--popover);

@@ -1,8 +1,14 @@
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import {
+    BrowserRouter,
+    Navigate,
+    Routes,
+    Route,
+    useParams,
+} from 'react-router-dom';
 import AppLayout from '@/layouts/AppLayout';
 import { ProtectedRoute, GuestRoute } from '@/components/auth/RouteGuards';
 
-import Home from '@/pages/Home';
+import Dashboard from '@/pages/Dashboard/Dashboard';
 import Sales from '@/pages/Sales/Sales';
 import OrdersHistory from '@/pages/Orders/OrdersHistory';
 import OrderDetail from '@/pages/Orders/OrderDetail';
@@ -29,13 +35,26 @@ export default function App() {
                 {/* Solo con sesión, dentro del layout con sidebar y header */}
                 <Route element={<ProtectedRoute />}>
                     <Route element={<AppLayout />}>
-                        <Route index element={<Home />} />
+                        <Route index element={<Dashboard />} />
+                        <Route path="/orders">
+                            <Route index element={<OrdersHistory />} />
+                            <Route path="new" element={<Sales />} />
+                            <Route path=":id" element={<OrderDetail />} />
+                        </Route>
+
+                        {/* Rutas viejas (/sales): redirigen a /orders */}
                         <Route path="/sales">
-                            <Route index element={<Sales />} />
-                            <Route path="history" element={<OrdersHistory />} />
+                            <Route
+                                index
+                                element={<Navigate to="/orders/new" replace />}
+                            />
+                            <Route
+                                path="history"
+                                element={<Navigate to="/orders" replace />}
+                            />
                             <Route
                                 path="history/:id"
-                                element={<OrderDetail />}
+                                element={<RedirectToOrder />}
                             />
                         </Route>
 
@@ -61,4 +80,10 @@ export default function App() {
             </Routes>
         </BrowserRouter>
     );
+}
+
+/** /sales/history/:id → /orders/:id */
+function RedirectToOrder() {
+    const { id } = useParams();
+    return <Navigate to={`/orders/${id}`} replace />;
 }

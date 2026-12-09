@@ -113,7 +113,7 @@ export default function OrdersHistory() {
     ];
 
     const newButton = (
-        <LinkButton to="/sales">
+        <LinkButton to="/orders/new">
             <Plus />
             Nueva orden
         </LinkButton>
@@ -226,7 +226,7 @@ export default function OrdersHistory() {
                         <TableBody>
                             {rows.map((order) => {
                                 const b = orderBalance(order);
-                                const href = `/sales/history/${order.id}`;
+                                const href = `/orders/${order.id}`;
                                 return (
                                     <TableRow
                                         key={order.id}

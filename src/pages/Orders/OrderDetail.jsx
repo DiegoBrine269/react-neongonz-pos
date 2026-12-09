@@ -85,7 +85,7 @@ export default function OrderDetail() {
                 description={
                     order.data ? formatDate(order.data.order_date) : undefined
                 }
-                backTo="/sales/history"
+                backTo="/orders"
                 actions={
                     order.data && (
                         <>
@@ -123,7 +123,7 @@ export default function OrderDetail() {
                     order={order.data}
                     onClose={() => setDeleting(false)}
                     onDeleted={() =>
-                        navigate('/sales/history', { replace: true })
+                        navigate('/orders', { replace: true })
                     }
                 />
             )}
@@ -133,7 +133,7 @@ export default function OrderDetail() {
                 emptyIcon={FileX}
                 notFoundTitle="Cotización no encontrada"
                 emptyAction={
-                    <LinkButton to="/sales/history" variant="outline">
+                    <LinkButton to="/orders" variant="outline">
                         Ver historial
                     </LinkButton>
                 }

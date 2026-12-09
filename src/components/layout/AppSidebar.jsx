@@ -20,6 +20,7 @@ import {
     SidebarGroupContent,
     SidebarHeader,
     SidebarMenu,
+    SidebarMenuAction,
     SidebarMenuButton,
     SidebarMenuItem,
     SidebarMenuSub,
@@ -30,23 +31,24 @@ import {
 } from '@/components/ui/sidebar';
 
 // Edita aquí las secciones del menú.
-// - Con subdivisiones: usa `base` + `items`.
+// - Con subdivisiones: usa `base` + `items`. Al hacer clic en la sección se
+//   abre su índice (`index`, o `base` si no se indica) y se despliegan sus
+//   subdivisiones; la flecha solo pliega o despliega.
 // - Sin subdivisiones (enlace directo): usa solo `to`.
 const sections = [
     {
         label: 'Inicio',
         icon: LayoutDashboard,
-        base: '/',
-        items: [],
+        to: '/',
     },
     {
         label: 'Punto de venta',
         icon: ShoppingCart,
-        base: '/sales',
+        base: '/orders',
         items: [
-            { to: '/sales', label: 'Nueva orden' },
-            { to: '/sales/history', label: 'Historial' },
-            // { to: '/sales/corte', label: 'Corte de caja' },
+            { to: '/orders', label: 'Historial' },
+            { to: '/orders/new', label: 'Nueva orden' },
+            // { to: '/orders/corte', label: 'Corte de caja' },
         ],
     },
     {
@@ -75,6 +77,9 @@ const sections = [
         to: '/configuracion',
     },
 ];
+
+/** Ruta a la que lleva el clic en una sección con subdivisiones. */
+const sectionIndex = (section) => section.index ?? section.base;
 
 function isSectionActive(pathname, section) {
     const base = section.base ?? section.to;
@@ -111,9 +116,17 @@ function NavLinkItem({ section, pathname }) {
 
 function NavSection({ section, pathname }) {
     const { label, icon: Icon, items } = section;
-    const { state, setOpen: setSidebarOpen, setOpenMobile } = useSidebar();
+    const { state, setOpen: setSidebarOpen } = useSidebar();
     const active = isSectionActive(pathname, section);
     const [open, setOpen] = useState(active);
+
+    // Al entrar a la sección por cualquier camino (otro enlace, el navegador),
+    // se despliega. Se ajusta durante el render para no esperar a un efecto.
+    const [wasActive, setWasActive] = useState(active);
+    if (active !== wasActive) {
+        setWasActive(active);
+        if (active) setOpen(true);
+    }
 
     return (
         <Collapsible
@@ -121,45 +134,65 @@ function NavSection({ section, pathname }) {
             onOpenChange={setOpen}
             render={<SidebarMenuItem />}
         >
-            <CollapsibleTrigger
-                render={<SidebarMenuButton tooltip={label} isActive={active} />}
+            {/* Clic en la sección: abre su índice y despliega sus subdivisiones */}
+            <SidebarMenuButton
+                render={<NavLink to={sectionIndex(section)} />}
+                tooltip={label}
+                isActive={active}
                 onClick={() => {
-                    // Con el sidebar en modo íconos, al hacer clic lo expandimos
-                    // para que se vean las subdivisiones.
-                    if (state === 'collapsed') {
-                        setSidebarOpen(true);
-                        setOpen(true);
-                    }
+                    // En modo íconos, se expande para que se vean las subdivisiones
+                    if (state === 'collapsed') setSidebarOpen(true);
+                    setOpen(true);
                 }}
-                className="group-data-[collapsible=icon]:data-active:bg-sidebar-primary group-data-[collapsible=icon]:data-active:text-sidebar-primary-foreground [&[data-panel-open]>svg:last-child]:rotate-90"
+                className="pr-8 group-data-[collapsible=icon]:data-active:bg-sidebar-primary group-data-[collapsible=icon]:data-active:text-sidebar-primary-foreground"
             >
                 <Icon />
                 <span>{label}</span>
-                <ChevronRight className="ml-auto transition-transform duration-200" />
+            </SidebarMenuButton>
+            <CollapsibleTrigger
+                render={
+                    <SidebarMenuAction
+                        aria-label={`${open ? 'Ocultar' : 'Mostrar'} ${label}`}
+                    />
+                }
+                className="data-[panel-open]:[&>svg]:rotate-90"
+            >
+                <ChevronRight className="transition-transform duration-200" />
             </CollapsibleTrigger>
 
             <CollapsibleContent>
                 <SidebarMenuSub>
                     {items.map((item) => (
-                        <SidebarMenuSubItem key={item.to}>
-                            <SidebarMenuSubButton
-                                render={
-                                    <NavLink
-                                        to={item.to}
-                                        end
-                                        onClick={() => setOpenMobile(false)}
-                                    />
-                                }
-                                isActive={pathname === item.to}
-                                className="data-active:bg-sidebar-primary data-active:text-sidebar-primary-foreground"
-                            >
-                                <span>{item.label}</span>
-                            </SidebarMenuSubButton>
-                        </SidebarMenuSubItem>
+                        <SubLink
+                            key={item.to}
+                            item={item}
+                            pathname={pathname}
+                        />
                     ))}
                 </SidebarMenuSub>
             </CollapsibleContent>
         </Collapsible>
+    );
+}
+
+function SubLink({ item, pathname }) {
+    const { setOpenMobile } = useSidebar();
+    return (
+        <SidebarMenuSubItem>
+            <SidebarMenuSubButton
+                render={
+                    <NavLink
+                        to={item.to}
+                        end
+                        onClick={() => setOpenMobile(false)}
+                    />
+                }
+                isActive={pathname === item.to}
+                className="data-active:bg-sidebar-primary data-active:text-sidebar-primary-foreground"
+            >
+                <span>{item.label}</span>
+            </SidebarMenuSubButton>
+        </SidebarMenuSubItem>
     );
 }
 

@@ -30,7 +30,7 @@ function setup() {
             '/payment-methods': paymentMethods,
         })
     );
-    renderRoute(<NewOrderForm />, { path: '/sales' });
+    renderRoute(<NewOrderForm />, { path: '/orders/new' });
     return userEvent.setup();
 }
 

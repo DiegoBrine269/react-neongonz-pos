@@ -739,6 +739,25 @@ describe('OrderDetail › agregar y quitar productos', () => {
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
 
+    it('muestra el subtotal de la partida nueva redondeado al múltiplo de $5', async () => {
+        const user = setup();
+        const dialog = await openAddDialog(user);
+
+        await chooseProduct(user, 'Taza');
+        const price = within(dialog).getByLabelText('Precio unitario');
+        await user.clear(price);
+        await user.type(price, '76');
+        const quantity = within(dialog).getByLabelText('Cantidad');
+        await user.clear(quantity);
+        await user.type(quantity, '2');
+
+        // 2 × $76 = $152 → $155
+        expect(within(dialog).getByText('$155.00')).toBeInTheDocument();
+        expect(dialog).toHaveTextContent(
+            '($152.00, redondeado al múltiplo de $5)'
+        );
+    });
+
     it('no ofrece productos desactivados', async () => {
         const user = setup();
         await openAddDialog(user);
@@ -1078,6 +1097,224 @@ describe('OrderDetail › estado al liquidar', () => {
     });
 });
 
+describe('OrderDetail › editar productos', () => {
+    beforeEach(() => {
+        Object.values(api).forEach((fn) => fn.mockReset());
+    });
+
+    const sent = () => {
+        const [url, body] = api.post.mock.calls.at(-1);
+        return { url, body: formDataToObject(body) };
+    };
+
+    // Partida 0 (Letrero neón, por m²) tal como se reenvía para conservarla
+    const savedLetrero = {
+        'items[0][id]': '100',
+        'items[0][product_id]': '5',
+        'items[0][quantity]': '2',
+        'items[0][width]': '60',
+        'items[0][height]': '40',
+        'items[0][unit_price]': '1500',
+        'items[0][notes]': 'Rosa neón',
+    };
+
+    async function openEdit(user, name) {
+        await screen.findByText('Letrero neón');
+        await user.click(
+            screen.getByRole('button', { name: `Editar ${name}` })
+        );
+        return screen.findByRole('dialog');
+    }
+
+    it('abre con los valores guardados de la partida', async () => {
+        const user = setup();
+        const dialog = await openEdit(user, 'Letrero neón');
+
+        expect(dialog).toHaveTextContent('Editar producto');
+        expect(
+            within(dialog).getByRole('combobox', { name: 'Producto' })
+        ).toHaveValue('Letrero neón');
+        expect(within(dialog).getByLabelText('Ancho (cm)')).toHaveValue(60);
+        expect(within(dialog).getByLabelText('Alto (cm)')).toHaveValue(40);
+        expect(within(dialog).getByLabelText('Cantidad')).toHaveValue(2);
+        expect(within(dialog).getByLabelText('Precio por m²')).toHaveValue(
+            1500
+        );
+        expect(within(dialog).getByLabelText('Notas')).toHaveValue('Rosa neón');
+        expect(dialog).toHaveTextContent(
+            'Ya tiene un archivo de arte: sube otro solo si quieres reemplazarlo.'
+        );
+        // 0.6 × 0.4 × 2 × $1,500 = $720
+        expect(within(dialog).getByText('$720.00')).toBeInTheDocument();
+    });
+
+    it('cambia la cantidad y manda la partida con su id, sin tocar las demás', async () => {
+        api.post.mockResolvedValue({ data: detail({ total: '1560.00' }) });
+        const user = setup();
+        const dialog = await openEdit(user, 'Instalación');
+
+        expect(within(dialog).queryByLabelText('Ancho (cm)')).toBeNull();
+        const quantity = within(dialog).getByLabelText('Cantidad');
+        await user.clear(quantity);
+        await user.type(quantity, '3');
+        expect(within(dialog).getByText('$840.00')).toBeInTheDocument();
+        await user.click(
+            within(dialog).getByRole('button', { name: 'Guardar cambios' })
+        );
+
+        await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+        expect(sent()).toEqual({
+            url: '/orders/12',
+            body: {
+                _method: 'PATCH',
+                ...savedLetrero,
+                'items[1][id]': '101',
+                'items[1][product_id]': '6',
+                'items[1][quantity]': '3',
+                'items[1][unit_price]': '280',
+            },
+        });
+        expect(
+            await screen.findByText(
+                'Se actualizó Instalación. Nuevo total: $1,560.00.'
+            )
+        ).toBeInTheDocument();
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it('cambia medidas y notas de una partida por m² (conserva su archivo de arte)', async () => {
+        api.post.mockResolvedValue({ data: detail() });
+        const user = setup();
+        const dialog = await openEdit(user, 'Letrero neón');
+
+        const width = within(dialog).getByLabelText('Ancho (cm)');
+        await user.clear(width);
+        await user.type(width, '80');
+        const notes = within(dialog).getByLabelText('Notas');
+        await user.clear(notes);
+        await user.type(notes, 'Azul');
+        // 0.8 × 0.4 × 2 × $1,500 = $960
+        expect(within(dialog).getByText('$960.00')).toBeInTheDocument();
+        await user.click(
+            within(dialog).getByRole('button', { name: 'Guardar cambios' })
+        );
+
+        await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+        expect(sent().body).toEqual({
+            _method: 'PATCH',
+            ...savedLetrero,
+            'items[0][width]': '80',
+            'items[0][notes]': 'Azul',
+            'items[1][id]': '101',
+            'items[1][product_id]': '6',
+            'items[1][quantity]': '1',
+            'items[1][width]': '0',
+            'items[1][height]': '0',
+            'items[1][unit_price]': '280',
+        });
+        expect(sent().body['items[0][artwork_file]']).toBeUndefined();
+    });
+
+    it('cambia a un producto por medidas: pide ancho y alto y usa su precio', async () => {
+        api.post.mockResolvedValue({ data: detail() });
+        const user = setup();
+        const dialog = await openEdit(user, 'Instalación');
+
+        const product = within(dialog).getByRole('combobox', {
+            name: 'Producto',
+        });
+        await user.clear(product);
+        await user.click(product);
+        await user.click(await screen.findByRole('option', { name: /Taza/ }));
+        expect(within(dialog).getByLabelText('Precio unitario')).toHaveValue(
+            120
+        );
+
+        await user.clear(product);
+        await user.click(product);
+        await user.click(
+            await screen.findByRole('option', { name: /Letrero neón/ })
+        );
+        expect(within(dialog).getByLabelText('Precio por m²')).toHaveValue(
+            1500
+        );
+        await user.click(
+            within(dialog).getByRole('button', { name: 'Guardar cambios' })
+        );
+        expect(
+            await within(dialog).findByText(
+                'Escribe el ancho: este producto se cotiza por medidas.'
+            )
+        ).toBeInTheDocument();
+        expect(api.post).not.toHaveBeenCalled();
+
+        await user.type(within(dialog).getByLabelText('Ancho (cm)'), '100');
+        await user.type(within(dialog).getByLabelText('Alto (cm)'), '50');
+        await user.click(
+            within(dialog).getByRole('button', { name: 'Guardar cambios' })
+        );
+
+        await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+        expect(sent().body).toMatchObject({
+            'items[1][id]': '101',
+            'items[1][product_id]': '5',
+            'items[1][width]': '100',
+            'items[1][height]': '50',
+            'items[1][quantity]': '1',
+            'items[1][unit_price]': '1500',
+        });
+    });
+
+    it('al regresar al producto que tenía, recupera sus valores guardados', async () => {
+        const user = setup();
+        const dialog = await openEdit(user, 'Letrero neón');
+        const product = within(dialog).getByRole('combobox', {
+            name: 'Producto',
+        });
+
+        await user.clear(product);
+        await user.click(product);
+        await user.click(await screen.findByRole('option', { name: /Taza/ }));
+        expect(within(dialog).queryByLabelText('Ancho (cm)')).toBeNull();
+
+        await user.clear(product);
+        await user.click(product);
+        await user.click(
+            await screen.findByRole('option', { name: /Letrero neón/ })
+        );
+        expect(within(dialog).getByLabelText('Ancho (cm)')).toHaveValue(60);
+        expect(within(dialog).getByLabelText('Alto (cm)')).toHaveValue(40);
+        expect(within(dialog).getByLabelText('Precio por m²')).toHaveValue(
+            1500
+        );
+    });
+
+    it('muestra los errores 422 de la partida en su campo y los generales en un toast', async () => {
+        const total =
+            'El nuevo total ($260.00) es menor que lo ya pagado ($400.00). Ajusta o elimina pagos primero.';
+        api.post.mockRejectedValue(
+            httpError(422, {
+                message: 'Datos inválidos',
+                errors: {
+                    'items.1.quantity': ['La cantidad no es válida.'],
+                    total: [total],
+                },
+            })
+        );
+        const user = setup();
+        const dialog = await openEdit(user, 'Instalación');
+        await user.click(
+            within(dialog).getByRole('button', { name: 'Guardar cambios' })
+        );
+
+        expect(
+            await within(dialog).findByText('La cantidad no es válida.')
+        ).toBeInTheDocument();
+        expect(await screen.findByText(total)).toBeInTheDocument();
+        expect(screen.getByRole('dialog')).toBeInTheDocument();
+    });
+});
+
 describe('OrderDetail › eliminar orden', () => {
     beforeEach(() => {
         Object.values(api).forEach((fn) => fn.mockReset());
@@ -1112,27 +1349,45 @@ describe('OrderDetail › eliminar orden', () => {
         ).toHaveLength(1);
     });
 
-    it('con pagos no ofrece eliminar: lo explica', async () => {
+    it('con pagos avisa cuánto se pagó y también la elimina', async () => {
+        api.delete.mockResolvedValue({ status: 204 });
         const user = setup(); // detail() tiene $400 pagados
         await screen.findByText('Letrero neón');
 
         await user.click(screen.getByRole('button', { name: 'Eliminar' }));
+        const dialog = await screen.findByRole('alertdialog');
+        expect(dialog).toHaveTextContent(
+            'Tiene $400.00 en pagos registrados: también se eliminarán.'
+        );
+        await user.click(
+            within(dialog).getByRole('button', { name: 'Eliminar' })
+        );
 
-        expect(
-            (
-                await screen.findAllByText(
-                    'Esta orden tiene pagos y no se puede eliminar. Elimina sus pagos primero o cámbiala a “Cancelada”.'
-                )
-            ).length
-        ).toBeGreaterThan(0);
-        expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-        expect(api.delete).not.toHaveBeenCalled();
+        await waitFor(() =>
+            expect(api.delete).toHaveBeenCalledWith('/orders/12')
+        );
+        await waitFor(() =>
+            expect(screen.getByTestId('location')).toHaveTextContent(
+                /^\/sales\/history$/
+            )
+        );
+    });
+
+    it('sin pagos no muestra el aviso de pagos', async () => {
+        const user = setup(detail({ paid: '0.00' }));
+        await screen.findByText('Letrero neón');
+
+        await user.click(screen.getByRole('button', { name: 'Eliminar' }));
+
+        expect(await screen.findByRole('alertdialog')).not.toHaveTextContent(
+            'pagos registrados'
+        );
     });
 
     it('si el servidor lo rechaza, muestra su mensaje y se queda', async () => {
         api.delete.mockRejectedValue(
-            httpError(409, {
-                message: 'Esta orden tiene pagos y no se puede eliminar.',
+            httpError(403, {
+                message: 'No tienes permiso para eliminar esta orden.',
             })
         );
         const user = setup(detail({ paid: '0.00' }));
@@ -1147,7 +1402,7 @@ describe('OrderDetail › eliminar orden', () => {
 
         expect(
             await screen.findByText(
-                'Esta orden tiene pagos y no se puede eliminar.'
+                'No tienes permiso para eliminar esta orden.'
             )
         ).toBeInTheDocument();
         expect(screen.getByTestId('location')).toHaveTextContent(

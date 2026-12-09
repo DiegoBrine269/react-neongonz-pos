@@ -25,6 +25,8 @@ import { errorMessage } from '@/lib/errors';
 import { money } from '@/lib/format';
 import {
     emptyItem,
+    hasDimensions,
+    itemExactSubtotal,
     itemSubtotal,
     orderItemSchema,
 } from '@/pages/Sales/orderSchema';
@@ -40,17 +42,42 @@ const FORM_FIELDS = [
     'artwork_file',
 ];
 
+/** Partida guardada → valores del formulario. */
+function toFormValues(item) {
+    // Si conserva su producto, el backend la cobra como se guardó (con o sin
+    // medidas), aunque el producto haya cambiado: igual aquí.
+    const byArea = hasDimensions(item);
+    return {
+        ...emptyItem,
+        product_id: item.product_id,
+        requires_dimensions: byArea,
+        quantity: Number(item.quantity),
+        width: byArea ? Number(item.width) : 0,
+        height: byArea ? Number(item.height) : 0,
+        unit_price: Number(item.unit_price),
+        notes: item.notes ?? '',
+    };
+}
+
 /**
- * Agrega un producto a una orden guardada. Manda las partidas actuales sin
- * cambios más la nueva (ver orderItems.js); el backend recalcula el total.
+ * Agrega un producto a una orden guardada o, con `item`, edita esa partida
+ * (producto, medidas, cantidad, precio, notas o archivo de arte). Manda la lista
+ * completa de partidas (ver orderItems.js): las demás sin cambios y esta nueva
+ * o con su `id`. El backend recalcula subtotales y total y regenera el PDF.
  */
-export default function AddItemDialog({ order, onClose }) {
+export default function ItemDialog({ order, item: editing, onClose }) {
+    const isEdit = !!editing;
     const products = productsApi.useList();
     const save = useSaveOrderItems();
+    // Los desactivados no se ofrecen, salvo el que ya tiene la partida
     const productList = (products.data ?? []).filter(
-        (p) => p.is_active !== false
+        (p) => p.is_active !== false || p.id === editing?.product_id
     );
     const items = order.items ?? [];
+    // Posición de la partida en la lista que se manda (para los errores 422)
+    const index = isEdit
+        ? items.findIndex((i) => i.id === editing.id)
+        : items.length;
 
     const {
         control,
@@ -61,44 +88,52 @@ export default function AddItemDialog({ order, onClose }) {
         formState: { errors, isSubmitting },
     } = useForm({
         resolver: zodResolver(orderItemSchema),
-        defaultValues: emptyItem,
+        defaultValues: isEdit ? toFormValues(editing) : emptyItem,
     });
     const item = useWatch({ control });
     const byArea = !!item.requires_dimensions;
 
     const onSubmit = async (values) => {
         const product = productList.find((p) => p.id === values.product_id);
+        const payload = {
+            ...(isEdit && { id: editing.id }),
+            product_id: values.product_id,
+            quantity: values.quantity,
+            unit_price: values.unit_price,
+            notes: values.notes,
+            artwork_file: values.artwork_file?.[0],
+            ...(byArea && { width: values.width, height: values.height }),
+        };
+        const list = items.map(savedItemPayload);
+        if (isEdit) list[index] = payload;
+        else list.push(payload);
+
         try {
             const saved = await save.mutateAsync({
                 orderId: order.id,
-                items: [
-                    ...items.map(savedItemPayload),
-                    {
-                        product_id: values.product_id,
-                        quantity: values.quantity,
-                        unit_price: values.unit_price,
-                        notes: values.notes,
-                        artwork_file: values.artwork_file?.[0],
-                        ...(byArea && {
-                            width: values.width,
-                            height: values.height,
-                        }),
-                    },
-                ],
+                items: list,
             });
+            const name = product?.name ?? 'el producto';
             toast.success(
-                `Se agregó ${product?.name ?? 'el producto'}. Nuevo total: ${money.format(Number(saved.total))}.`
+                `${isEdit ? `Se actualizó ${name}` : `Se agregó ${name}`}. Nuevo total: ${money.format(Number(saved.total))}.`
             );
             onClose();
         } catch (e) {
             const serverErrors =
                 e?.response?.status === 422 && e.response.data?.errors;
             if (!serverErrors) {
-                toast.error(errorMessage(e, 'No se pudo agregar el producto.'));
+                toast.error(
+                    errorMessage(
+                        e,
+                        isEdit
+                            ? 'No se pudo guardar el producto.'
+                            : 'No se pudo agregar el producto.'
+                    )
+                );
                 return;
             }
-            // "items.N.campo" de la partida nueva → su campo; lo demás, en un toast
-            const prefix = `items.${items.length}.`;
+            // "items.N.campo" de esta partida → su campo; lo demás, en un toast
+            const prefix = `items.${index}.`;
             Object.entries(serverErrors).forEach(([key, [message]]) => {
                 const field = key.startsWith(prefix)
                     ? key.slice(prefix.length)
@@ -113,11 +148,15 @@ export default function AddItemDialog({ order, onClose }) {
         <FormDialog
             open
             onOpenChange={(open) => !open && onClose()}
-            title="Agregar producto"
-            description="Se suma al total de la orden y se actualiza el PDF."
+            title={isEdit ? 'Editar producto' : 'Agregar producto'}
+            description={
+                isEdit
+                    ? 'Se recalcula el total de la orden y se actualiza el PDF.'
+                    : 'Se suma al total de la orden y se actualiza el PDF.'
+            }
             onSubmit={handleSubmit(onSubmit)}
             submitting={isSubmitting}
-            submitLabel="Agregar"
+            submitLabel={isEdit ? 'Guardar cambios' : 'Agregar'}
         >
             <FieldGroup className="grid gap-4 sm:grid-cols-2">
                 <Field
@@ -140,6 +179,20 @@ export default function AddItemDialog({ order, onClose }) {
                                 }
                                 onValueChange={(p) => {
                                     field.onChange(p?.id ?? null);
+                                    // De vuelta al producto que ya tenía: sus valores guardados
+                                    if (
+                                        isEdit &&
+                                        p?.id === editing.product_id
+                                    ) {
+                                        const saved = toFormValues(editing);
+                                        [
+                                            'requires_dimensions',
+                                            'width',
+                                            'height',
+                                            'unit_price',
+                                        ].forEach((k) => setValue(k, saved[k]));
+                                        return;
+                                    }
                                     setValue(
                                         'requires_dimensions',
                                         !!p?.requires_dimensions
@@ -253,13 +306,19 @@ export default function AddItemDialog({ order, onClose }) {
                         {...register('artwork_file')}
                     />
                     <FieldDescription>
-                        Opcional. Imagen, PDF o vector.
+                        {editing?.artwork_url
+                            ? 'Ya tiene un archivo de arte: sube otro solo si quieres reemplazarlo.'
+                            : 'Opcional. Imagen, PDF o vector.'}
                     </FieldDescription>
                     <FieldError errors={[errors.artwork_file]} />
                 </Field>
 
-                <div className="flex items-baseline justify-between text-sm sm:col-span-2">
-                    <span className="text-muted-foreground">Subtotal</span>
+                <div className="flex items-baseline justify-between gap-2 text-sm sm:col-span-2">
+                    <span className="text-muted-foreground">
+                        Subtotal
+                        {itemExactSubtotal(item) !== itemSubtotal(item) &&
+                            ` (${money.format(itemExactSubtotal(item))}, redondeado al múltiplo de $5)`}
+                    </span>
                     <span className="font-semibold tabular-nums">
                         {money.format(itemSubtotal(item))}
                     </span>

@@ -61,13 +61,8 @@ import {
 import { errorMessage } from '@/lib/errors';
 import { customerName, formatDate, formatDateTime, money } from '@/lib/format';
 import { hasDimensions, ORDER_STATUS } from '@/pages/Sales/orderSchema';
-import AddItemDialog from './AddItemDialog';
-import {
-    canDeleteOrder,
-    HAS_PAYMENTS_MESSAGE,
-    orderBalance,
-    toCents,
-} from './balance';
+import ItemDialog from './ItemDialog';
+import { orderBalance, toCents } from './balance';
 import { itemsWithout } from './orderItems';
 import DeleteOrderDialog from './DeleteOrderDialog';
 import DeliveryDialog from './DeliveryDialog';
@@ -83,12 +78,6 @@ export default function OrderDetail() {
     const navigate = useNavigate();
     const [deleting, setDeleting] = useState(false);
 
-    // Con pagos no se puede eliminar: se explica en vez de abrir la confirmación
-    const askDelete = () =>
-        canDeleteOrder(order.data)
-            ? setDeleting(true)
-            : toast.error(HAS_PAYMENTS_MESSAGE);
-
     return (
         <div className="mx-auto max-w-6xl">
             <PageHeader
@@ -103,7 +92,7 @@ export default function OrderDetail() {
                             <Button
                                 variant="outline"
                                 className="text-destructive hover:text-destructive"
-                                onClick={askDelete}
+                                onClick={() => setDeleting(true)}
                             >
                                 <Trash2 />
                                 Eliminar
@@ -318,6 +307,7 @@ function ItemsCard({ order }) {
     const items = order.items ?? [];
     const save = useSaveOrderItems();
     const [adding, setAdding] = useState(false);
+    const [editing, setEditing] = useState(null);
     const [toRemove, setToRemove] = useState(null);
     const onlyOne = items.length <= 1;
 
@@ -367,7 +357,7 @@ function ItemsCard({ order }) {
                                 <TableHead className="text-right">
                                     Subtotal
                                 </TableHead>
-                                <TableHead className="w-12">
+                                <TableHead className="w-20">
                                     <span className="sr-only">Acciones</span>
                                 </TableHead>
                             </TableRow>
@@ -425,7 +415,15 @@ function ItemsCard({ order }) {
                                                 Number(item.subtotal)
                                             )}
                                         </TableCell>
-                                        <TableCell className="align-top">
+                                        <TableCell className="align-top whitespace-nowrap">
+                                            <Button
+                                                size="icon-sm"
+                                                variant="ghost"
+                                                onClick={() => setEditing(item)}
+                                                aria-label={`Editar ${item.product?.name ?? 'producto'}`}
+                                            >
+                                                <Pencil />
+                                            </Button>
                                             <Button
                                                 size="icon-sm"
                                                 variant="ghost"
@@ -452,7 +450,15 @@ function ItemsCard({ order }) {
             </CardContent>
 
             {adding && (
-                <AddItemDialog order={order} onClose={() => setAdding(false)} />
+                <ItemDialog order={order} onClose={() => setAdding(false)} />
+            )}
+            {editing && (
+                <ItemDialog
+                    key={editing.id}
+                    order={order}
+                    item={editing}
+                    onClose={() => setEditing(null)}
+                />
             )}
 
             <ConfirmDialog

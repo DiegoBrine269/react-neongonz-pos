@@ -44,7 +44,7 @@ src/
   lib/                  api.js (axios), errors.js, format.js, download.js, utils.js (cn)
   pages/                Una carpeta por sección; pruebas y fixtures junto a cada página
     Sales/              Nueva orden: NewOrderForm, orderSchema.js (zod + cálculos), DeliveryFields
-    Orders/             Historial, detalle, PaymentDialog, DeliveryDialog, AddItemDialog,
+    Orders/             Historial, detalle, PaymentDialog, DeliveryDialog, ItemDialog,
                         SettleStatusDialog, balance.js, orderItems.js
     Customers/, Products/ (productos, categorías, unidades, foto)
   store/auth.js         zustand persistido en localStorage ('auth'): user, token
@@ -87,24 +87,30 @@ Rutas: `/`, `/sales` (nueva orden), `/sales/history`, `/sales/history/:id`, `/pr
   por m²; si no, se ocultan, no se envían y se cobra cantidad × precio. `chargedByArea(item)` decide
   el cálculo; `hasDimensions(item)` sirve para partidas guardadas (las que no van por medidas tienen 0).
 - **Cálculos de la orden** (`pages/Sales/orderSchema.js`) replican los del servidor: subtotal por m²
-  si el producto va por medidas y hay ancho y alto (cm), `MAX_MONEY`, cuota de entrega (`DELIVERY_FEE` $25 por debajo de
+  si el producto va por medidas y hay ancho y alto (cm), **redondeado hacia arriba al múltiplo de $5**
+  (`PRICE_STEP`, `roundUpToStep`; primero a centavos: 149.99 → 150, 151 → 155), `MAX_MONEY`, cuota de entrega (`DELIVERY_FEE` $25 por debajo de
   `DELIVERY_FEE_BELOW` $500). El servidor manda; si cambian allá, cambiar aquí también.
 - **Estado al crear una orden** (`ORDER_STATUS` y `allowedStatusIds` en `orderSchema.js`, igual que
   `OrderStatus::allowedOnCreate`): sin anticipo queda fija en 1 "Pendiente de pago" (el selector se
   deshabilita); con anticipo solo 2 Por confirmar diseño, 3 En proceso, 4 Lista para entrega o
   5 Finalizada. Al activar o quitar el anticipo, `NewOrderForm` cambia al primer estado permitido.
   Al editar desde el detalle se puede elegir cualquier estado.
-- **Agregar/quitar productos en el detalle** (`OrderDetail` › `ItemsCard`): "Agregar producto" abre
-  `AddItemDialog` (mismo `orderItemSchema` que Nueva orden, incluidas las medidas) y cada partida
-  tiene "Quitar" con confirmación (deshabilitado si es la única). Ambos usan `useSaveOrderItems`:
-  `POST /orders/{id}` multipart con `_method=PATCH` y la **lista completa** de partidas
-  (`orderItems.js`: las guardadas se reenvían tal cual con su `id`; la que falta se elimina). El
-  servidor recalcula total y cuota y regenera el PDF. Errores 422 `items.N.*` de la partida nueva van
-  a su campo; los demás (p. ej. `total` menor que lo pagado) a un toast.
+- **Agregar, editar y quitar productos en el detalle** (`OrderDetail` › `ItemsCard`): "Agregar
+  producto" abre `ItemDialog` (mismo `orderItemSchema` que Nueva orden, incluidas las medidas); cada
+  partida tiene "Editar" (lápiz: el mismo `ItemDialog` con `item`) y "Quitar" con confirmación
+  (deshabilitado si es la única). Todos usan `useSaveOrderItems`: `POST /orders/{id}` multipart con
+  `_method=PATCH` y la **lista completa** de partidas (`orderItems.js`: las guardadas se reenvían tal
+  cual con su `id`; la editada con su `id` y los valores nuevos; la que falta se elimina). Al editar:
+  si conserva su producto se cobra como se guardó (con medidas solo si las tiene, igual que
+  `UpdateOrderRequest::itemByArea`) y al regresar a ese producto se recuperan sus valores; si cambia,
+  se usan el precio y las medidas del nuevo. Se ofrece su producto aunque esté desactivado. El archivo
+  de arte se conserva si no se sube otro. El servidor recalcula total y cuota y regenera el PDF.
+  Errores 422 `items.N.*` de esa partida van a su campo; los demás (p. ej. `total` menor que lo
+  pagado) a un toast.
 - **Eliminar órdenes:** botón "Eliminar" en el detalle y opción en el menú "⋯" de cada fila del
   historial; ambos usan `DeleteOrderDialog` (confirmación) y `useDeleteOrder` (recarga las órdenes
-  menos el detalle eliminado, para no pedirlo y recibir 404). Con pagos no se abre la confirmación:
-  `canDeleteOrder` (en `balance.js`) y un toast con `HAS_PAYMENTS_MESSAGE`, igual que el 409 del backend.
+  menos el detalle eliminado, para no pedirlo y recibir 404). También se pueden eliminar con pagos:
+  el backend los borra con la orden y la confirmación avisa cuánto se había pagado.
   Tras eliminar desde el detalle se regresa a `/sales/history`.
 - **Estado al liquidar:** si un pago (nuevo o editado) deja el saldo en 0 y había saldo,
   `PaymentDialog` llama a `onSettled` y `SettleStatusDialog` ("Orden liquidada") pregunta el estado:

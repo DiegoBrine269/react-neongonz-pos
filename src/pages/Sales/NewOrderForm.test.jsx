@@ -146,6 +146,23 @@ describe('NewOrderForm › medidas', () => {
         expect(screen.getAllByText('$360.00').length).toBeGreaterThan(0);
     });
 
+    it('muestra el subtotal redondeado al múltiplo de $5', async () => {
+        const user = setup();
+        await chooseProduct(user, 'Letrero neón');
+
+        await user.type(screen.getByLabelText('Ancho'), '33');
+        await user.type(screen.getByLabelText('Alto'), '33');
+
+        // 0.33 × 0.33 × 1 × $1,500 = $163.35 → $165
+        expect(
+            await screen.findByText(
+                '0.1089 m² × 1 × $1,500.00 = $163.35, redondeado a'
+            )
+        ).toBeInTheDocument();
+        expect(screen.getAllByText('$165.00').length).toBeGreaterThan(0);
+        expect(screen.queryByText('$163.35')).not.toBeInTheDocument();
+    });
+
     it('al guardar exige las medidas del producto por medidas', async () => {
         const user = setup();
         await chooseProduct(user, 'Letrero neón');

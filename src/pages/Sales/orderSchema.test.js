@@ -5,10 +5,12 @@ import {
     emptyDelivery,
     emptyPayment,
     itemArea,
+    itemExactSubtotal,
     itemSubtotal,
     orderSchema,
     orderSummary,
     orderTotal,
+    roundUpToStep,
     STATUS_WITH_DEPOSIT,
     STATUS_WITHOUT_DEPOSIT,
     toFormData,
@@ -53,17 +55,17 @@ describe('itemSubtotal (debe coincidir con OrderItem::calculateSubtotal)', () =>
         [
             '250×120 cm, 3 × $1234.56',
             { width: 250, height: 120, quantity: 3, unit_price: 1234.56 },
-            11111.04,
+            11115, // 11,111.04 → múltiplo de 5
         ],
         [
-            'redondea a centavos',
+            '33.33×33.33 cm: 11.11 → 15',
             { width: 33.33, height: 33.33, unit_price: 100 },
-            11.11,
+            15,
         ],
         [
-            'sin medidas: 1.5 × $99.99',
+            'sin medidas: 1.5 × $99.99 = 149.99 → 150',
             { quantity: 1.5, unit_price: 99.99 },
-            149.99,
+            150,
         ],
         ['solo ancho: por pieza', { width: 50, quantity: 3 }, 300],
         ['solo alto: por pieza', { height: 50, quantity: 3 }, 300],
@@ -106,7 +108,54 @@ describe('itemSubtotal (debe coincidir con OrderItem::calculateSubtotal)', () =>
                 }),
                 item({ quantity: 1.5, unit_price: 99.99 }),
             ])
-        ).toBe(869.99);
+        ).toBe(870); // 720 + 150
+    });
+});
+
+describe('redondeo a múltiplo de $5 (debe coincidir con OrderItem::roundUpToStep)', () => {
+    it.each([
+        [0, 0],
+        [0.01, 5],
+        [10, 10],
+        [10.01, 15],
+        [14.99, 15],
+        [151, 155],
+        [153, 155],
+        [11111.04, 11115],
+    ])('%s → %s', (amount, expected) => {
+        expect(roundUpToStep(amount)).toBe(expected);
+    });
+
+    it.each([
+        ['por pieza exacto', item({ quantity: 3, unit_price: 100 }), 300],
+        ['2 × $76 = 152', item({ quantity: 2, unit_price: 76 }), 155],
+        [
+            'por m², 1.2 × 0.8 × 2 × $100 = 192',
+            areaItem({ width: 120, height: 80, quantity: 2, unit_price: 100 }),
+            195,
+        ],
+        ['precio 0', item({ unit_price: 0 }), 0],
+    ])('itemSubtotal: %s → $%s', (_, values, expected) => {
+        expect(itemSubtotal(values)).toBe(expected);
+    });
+
+    it('itemExactSubtotal da el cálculo antes de redondear', () => {
+        expect(itemExactSubtotal(item({ quantity: 2, unit_price: 76 }))).toBe(
+            152
+        );
+        expect(
+            itemExactSubtotal(item({ quantity: 1.5, unit_price: 99.99 }))
+        ).toBe(149.99);
+    });
+
+    it('el máximo de decimal(10,2) se revisa con el subtotal ya redondeado', () => {
+        // $99,999,995.01 → $100,000,000: ya no cabe
+        expect(
+            issues(order({ items: [item({ unit_price: 99999995.01 })] }))
+        ).toEqual(['items.0.subtotal']);
+        expect(
+            issues(order({ items: [item({ unit_price: 99999995 })] }))
+        ).toEqual([]);
     });
 });
 
@@ -279,16 +328,26 @@ describe('cuota de entrega (debe coincidir con Order::deliveryFeeFor)', () => {
     });
 
     it('orderSummary suma la cuota al total', () => {
-        const items = [item({ unit_price: 300 }), item({ unit_price: 199.99 })];
+        const items = [item({ unit_price: 300 }), item({ unit_price: 195 })];
         expect(orderSummary(items, true)).toEqual({
-            subtotal: 499.99,
+            subtotal: 495,
             deliveryFee: 25,
-            total: 524.99,
+            total: 520,
         });
         expect(orderSummary(items, false)).toEqual({
-            subtotal: 499.99,
+            subtotal: 495,
             deliveryFee: 0,
-            total: 499.99,
+            total: 495,
+        });
+    });
+
+    it('decide la cuota con los subtotales ya redondeados', () => {
+        // 300 + 195.01 → 300 + 200 = 500: ya no paga cuota
+        const items = [item({ unit_price: 300 }), item({ unit_price: 195.01 })];
+        expect(orderSummary(items, true)).toEqual({
+            subtotal: 500,
+            deliveryFee: 0,
+            total: 500,
         });
     });
 

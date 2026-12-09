@@ -197,18 +197,22 @@ describe('OrdersHistory › eliminar', () => {
         );
     });
 
-    it('una orden con pagos no se puede eliminar: lo explica sin confirmar', async () => {
+    it('una orden con pagos avisa cuánto se pagó y se puede eliminar', async () => {
+        api.delete.mockResolvedValue({ status: 204 });
         const user = setup();
 
         await openDelete(user, 12); // tiene $400 pagados
+        const dialog = await screen.findByRole('alertdialog');
+        expect(dialog).toHaveTextContent(
+            'Tiene $400.00 en pagos registrados: también se eliminarán.'
+        );
+        await user.click(
+            within(dialog).getByRole('button', { name: 'Eliminar' })
+        );
 
-        expect(
-            await screen.findByText(
-                'Esta orden tiene pagos y no se puede eliminar. Elimina sus pagos primero o cámbiala a “Cancelada”.'
-            )
-        ).toBeInTheDocument();
-        expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-        expect(api.delete).not.toHaveBeenCalled();
+        await waitFor(() =>
+            expect(api.delete).toHaveBeenCalledWith('/orders/12')
+        );
     });
 
     it('cancelar no elimina', async () => {

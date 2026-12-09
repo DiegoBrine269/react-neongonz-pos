@@ -53,6 +53,7 @@ import {
     emptyItem,
     emptyPayment,
     itemArea,
+    itemExactSubtotal,
     itemSubtotal,
     money,
     orderSchema,
@@ -68,7 +69,10 @@ import DeliveryFields from './DeliveryFields';
 const area = new Intl.NumberFormat('es-MX', { maximumFractionDigits: 4 });
 const qty = new Intl.NumberFormat('es-MX', { maximumFractionDigits: 2 });
 
-/** "0.24 m² × 2 × $1,500.00" o "2 × $1,500.00" */
+/**
+ * "0.24 m² × 2 × $1,500.00 =" o "2 × $76.00 = $152.00, redondeado a" cuando el
+ * subtotal se sube al múltiplo de $5.
+ */
 function subtotalBreakdown(item) {
     const parts = [
         `${qty.format(Number(item?.quantity) || 0)}`,
@@ -76,7 +80,12 @@ function subtotalBreakdown(item) {
     ];
     const m2 = itemArea(item);
     if (m2 != null) parts.unshift(`${area.format(m2)} m²`);
-    return parts.join(' × ');
+    const exact = itemExactSubtotal(item);
+    const rounded =
+        exact !== itemSubtotal(item)
+            ? ` ${money.format(exact)}, redondeado a`
+            : '';
+    return `${parts.join(' × ')} =${rounded}`;
 }
 import {
     useCreateOrder,
@@ -665,7 +674,7 @@ export default function NewOrderForm() {
 
                                     <div className="flex flex-wrap items-baseline justify-end gap-x-2 text-sm">
                                         <span className="text-muted-foreground tabular-nums">
-                                            {subtotalBreakdown(item)} =
+                                            {subtotalBreakdown(item)}
                                         </span>
                                         <span
                                             className={`font-semibold tabular-nums ${

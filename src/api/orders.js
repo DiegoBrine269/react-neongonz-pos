@@ -99,7 +99,7 @@ export function useDownloadInvoice() {
 }
 
 /**
- * Elimina una orden (el backend responde 409 si tiene pagos). Recarga todo lo
+ * Elimina una orden (con sus pagos). Recarga todo lo
  * de órdenes menos el detalle de la eliminada: volver a pedirlo daría 404
  * mientras se sale de esa página (su caché se descarta al dejar de usarse).
  */

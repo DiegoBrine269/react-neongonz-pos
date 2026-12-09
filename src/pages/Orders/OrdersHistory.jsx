@@ -34,9 +34,8 @@ import {
     TableRow,
 } from '@/components/ui/table';
 import { customerName, formatDate, money } from '@/lib/format';
-import { canDeleteOrder, HAS_PAYMENTS_MESSAGE, orderBalance } from './balance';
+import { orderBalance } from './balance';
 import DeleteOrderDialog from './DeleteOrderDialog';
-import { toast } from 'sonner';
 
 const PAYMENT_FILTERS = [
     { value: 'all', label: 'Todos los pagos' },
@@ -88,12 +87,6 @@ export default function OrdersHistory() {
     const { filters, page, update, active, clear } = useFilters();
     const statuses = useOrderStatuses();
     const [toDelete, setToDelete] = useState(null);
-
-    // Con pagos no se puede eliminar: se explica en vez de abrir la confirmación
-    const askDelete = (order) =>
-        canDeleteOrder(order)
-            ? setToDelete(order)
-            : toast.error(HAS_PAYMENTS_MESSAGE);
 
     // La búsqueda se manda 300 ms después de dejar de escribir
     const [search, setSearch] = useState(filters.search);
@@ -306,7 +299,7 @@ export default function OrdersHistory() {
                                                         destructive: true,
                                                         separatorBefore: true,
                                                         onClick: () =>
-                                                            askDelete(order),
+                                                            setToDelete(order),
                                                     },
                                                 ]}
                                             />

@@ -298,6 +298,10 @@ export function today() {
  *     y alto mayores a 0 (en cm): (ancho/100) × (alto/100) × cantidad × precio
  *   - Si no: cantidad × precio
  *
+ * El resultado se redondea a centavos (mitad hacia arriba) y luego hacia arriba
+ * al múltiplo de $5 (PRICE_STEP, igual que OrderItem::roundUpToStep):
+ * 149.99 → 150, 151 → 155, 10 → 10.
+ *
  * Se calcula con BigInt en centésimas para que sea exacto: en flotante
  * 1.5 × 99.99 = 149.98499… y el producto de cuatro valores se sale del rango
  * de enteros exactos de Number.
@@ -320,7 +324,25 @@ export function itemArea(item) {
     return (Number(item.width) / 100) * (Number(item.height) / 100);
 }
 
+/** Múltiplo al que se redondea hacia arriba el subtotal (OrderItem::PRICE_STEP). */
+export const PRICE_STEP = 5;
+const STEP_CENTS = BigInt(PRICE_STEP * 100);
+
+/** Centavos redondeados hacia arriba al múltiplo de PRICE_STEP. */
+const roundUpToStepCents = (cents) =>
+    ((cents + STEP_CENTS - 1n) / STEP_CENTS) * STEP_CENTS;
+
+/** Redondea un monto (en pesos) hacia arriba al múltiplo de $5: 151 → 155. */
+export function roundUpToStep(amount) {
+    return Number(roundUpToStepCents(hundredths(amount))) / 100;
+}
+
 function itemSubtotalCents(item) {
+    return roundUpToStepCents(exactSubtotalCents(item));
+}
+
+/** Subtotal sin el redondeo a múltiplo de 5 (solo a centavos). */
+function exactSubtotalCents(item) {
     const amount = hundredths(item?.quantity) * hundredths(item?.unit_price); // ×10⁻⁴ pesos
 
     if (!chargedByArea(item)) {
@@ -334,6 +356,11 @@ function itemSubtotalCents(item) {
 
 export function itemSubtotal(item) {
     return Number(itemSubtotalCents(item)) / 100;
+}
+
+/** Subtotal antes de redondear al múltiplo de $5 (para mostrar el cálculo). */
+export function itemExactSubtotal(item) {
+    return Number(exactSubtotalCents(item)) / 100;
 }
 
 /** Suma de los productos (sin la cuota de entrega). */

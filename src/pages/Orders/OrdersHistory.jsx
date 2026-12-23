@@ -134,7 +134,7 @@ export default function OrdersHistory() {
             <div className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-[1fr_auto_auto_auto_auto_auto]">
                 <SearchInput
                     className="sm:max-w-none"
-                    placeholder="Folio (#12) o cliente"
+                    placeholder="Folio (#12), cliente o producto"
                     aria-label="Buscar órdenes"
                     value={search}
                     onChange={(e) => onSearch(e.target.value)}

@@ -81,9 +81,11 @@ Rutas: `/`, `/orders` (historial, índice de "Punto de venta"), `/orders/new` (n
 - **Buscar clientes:** `matchesCustomer(query, customer)` de `@/lib/format` (listado de clientes y
   combobox de Nueva orden, con la prop `filter` de Base UI). Cada palabra debe estar en nombre, correo
   o teléfono; si la búsqueda parece teléfono, compara solo dígitos ("55 1234-56" ↔ "5512345678").
-  El historial busca en el servidor con la misma regla (`Customer::scopeMatching`).
+  Sin distinguir mayúsculas ni tildes ("jose" ↔ "José"). El historial busca en el servidor
+  (`Order::scopeMatching`): folio, o cada palabra en el cliente o en las partidas (producto o notas).
 - **Teléfono de clientes:** `CustomerForm` lo manda como lo guarda el backend con `normalizePhone`
-  (`@/lib/format`): solo dígitos, los últimos 10 (descarta `+52`); menos de 10 no se envía.
+  (`@/lib/format`): solo dígitos, los últimos 10 (descarta `+52`); menos de 10 no se envía. Es único:
+  si ya lo tiene otro cliente, el 422 del servidor se muestra en el campo.
 - **Dinero:** `money`/`formatMoney` de `@/lib/format` (es-MX, MXN). Los montos llegan como string
   (`"1500.00"`). Los saldos se comparan en centavos (`toCents` en `pages/Orders/balance.js`).
 - **Productos por medidas:** los de unidad m² (`SQUARE_METER_SYMBOL` en `api/products.js`). No se

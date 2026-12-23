@@ -188,6 +188,27 @@ describe('CustomerForm', () => {
             );
         });
 
+        it('avisa en el campo si el teléfono ya lo tiene otro cliente', async () => {
+            api.post.mockRejectedValue(
+                httpError(422, {
+                    errors: { phone: ['Ya hay un cliente con este teléfono.'] },
+                })
+            );
+            const user = renderNew();
+            await fill(user, { phone: '55 1234 5678' });
+            await user.click(
+                screen.getByRole('button', { name: 'Registrar cliente' })
+            );
+
+            expect(
+                await screen.findByText('Ya hay un cliente con este teléfono.')
+            ).toBeInTheDocument();
+            expect(screen.getByLabelText('Teléfono')).toHaveAttribute(
+                'aria-invalid',
+                'true'
+            );
+        });
+
         it('muestra un aviso si falla por otra razón', async () => {
             api.post.mockRejectedValue(httpError(500, {}));
             const user = renderNew();
